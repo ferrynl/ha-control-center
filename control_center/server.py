@@ -14,6 +14,8 @@ from .docker_storage import merge as merge_docker
 from .docker_snapshot import read_snapshot as read_docker
 from .network_bridge import NetworkMonitor
 from .dns_monitor import DNSMonitor
+from .dns_settings import DNSSettings
+from .router_monitor import RouterMonitor
 from .active_preferences import status as preference_status
 from .migration_upload import preview_upload
 from .migration_store import MigrationStore
@@ -36,7 +38,9 @@ class Handler(BaseHTTPRequestHandler):
     migration_store = MigrationStore('/data/control-center')
     bandwidth = BandwidthMonitor()
     network = NetworkMonitor()
-    dns = DNSMonitor()
+    dns_settings = DNSSettings('/data/control-center')
+    dns = DNSMonitor(dns_settings)
+    router = RouterMonitor()
     performance = PerformanceMonitor()
     storage = StorageMonitor(StorageHistory(os.environ.get(
         "CONTROL_CENTER_HISTORY_PATH", "/data/storage-history.sqlite3"
@@ -45,6 +49,29 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.client_address[0] != "172.30.32.2":
             self.send_error(403)
+            return
+        if self.path == "/api/network/dns/settings":
+            if self.headers.get("X-CC-Migration")!="dns-save" or self.headers.get("Content-Type")!="application/octet-stream" or self.headers.get("Transfer-Encoding"):
+                self.send_error(400)
+                return
+            if not self.migration_lock.acquire(blocking=False):
+                self.send_error(409)
+                return
+            try:
+                self.connection.settimeout(10)
+                length=int(self.headers.get("Content-Length","0"))
+                if not 0<length<=4096:raise ValueError()
+                raw=self.rfile.read(length)
+                if len(raw)!=length:raise ValueError()
+                body=self.encode_json(self.dns_settings.save(json.loads(raw)))
+                self.send_response(200)
+                self.send_header("Content-Type","application/json")
+                self.send_header("Cache-Control","no-store")
+                self.send_header("Content-Length",str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            except (OSError,ValueError,RecursionError):self.send_error(400,"Invalid DNS settings")
+            finally:self.migration_lock.release()
             return
         if self.path in ("/api/migration/settings/preview", "/api/migration/settings/save"):
             action = self.path.rsplit("/",1)[1]
@@ -157,6 +184,12 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/imported-history":
             body = self.encode_json(self.migration_store.read() if not os.environ.get("CONTROL_CENTER_IMPORTED_HISTORY_PATH") else read_import(os.environ["CONTROL_CENTER_IMPORTED_HISTORY_PATH"]))
             kind = "application/json"
+        elif path == "/api/network/dns/settings":
+            body = self.encode_json(self.dns_settings.public())
+            kind = "application/json"
+        elif path == "/api/network/router":
+            body = self.encode_json(self.router.snapshot)
+            kind = "application/json"
         elif path == "/api/network/dns":
             body = self.encode_json(self.dns.snapshot)
             kind = "application/json"
@@ -211,7 +244,7 @@ if __name__ == "__main__":
     stop = Event()
     collectors = [
         Thread(target=monitor.run, args=(stop,), daemon=True)
-        for monitor in (Handler.storage, Handler.bandwidth, Handler.performance, Handler.network, Handler.dns)
+        for monitor in (Handler.storage, Handler.bandwidth, Handler.performance, Handler.network, Handler.dns, Handler.router)
     ]
     with ThreadingHTTPServer(("0.0.0.0", 8099), Handler) as server:
         for collector in collectors:

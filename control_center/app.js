@@ -495,6 +495,28 @@ async function loadNetwork(section){
     const dnsTable=makeTable(["Method","Replies","Average","Jitter"]);
     for(const row of dns.results)addRow(dnsTable.rows,[row.method,String(row.received??"—")+" / "+String(row.sent??"—"),row.avg_ms==null?"Unavailable":row.avg_ms+" ms",row.jitter_ms==null?"Unavailable":row.jitter_ms+" ms"]);
     section.append(dnsTable.wrapper);
+    const config=await getJSON("api/network/dns/settings");
+    const profile=element("input");profile.type="password";profile.placeholder="NextDNS profile ID";profile.setAttribute("aria-label","NextDNS profile ID");
+    const primary=element("input");primary.value=config.ipv4_primary||"";primary.placeholder="Primary IPv4";primary.setAttribute("aria-label","Primary IPv4");
+    const secondary=element("input");secondary.value=config.ipv4_secondary||"";secondary.placeholder="Secondary IPv4";secondary.setAttribute("aria-label","Secondary IPv4");
+    const save=element("button","Save NextDNS settings"),disable=element("button","Disable NextDNS checks"),message=element("p",config.configured?"Configured; enter profile again to change settings.":"Not configured");
+    save.type=disable.type="button";
+    async function update(enabled){
+      if(enabled&&!profile.value){message.textContent="Enter profile ID.";return;}
+      if(!enabled&&!window.confirm("Disable direct NextDNS probes?"))return;
+      save.disabled=disable.disabled=true;
+      try{
+        const response=await fetch("api/network/dns/settings",{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":"dns-save"},body:JSON.stringify({profile:enabled?profile.value:"",ipv4_primary:primary.value,ipv4_secondary:secondary.value})});
+        if(!response.ok)throw Error();
+        message.textContent="Saved. Measurement refresh within the normal five-minute interval.";
+      }catch{message.textContent="Invalid settings or save failed.";}
+      finally{profile.value="";save.disabled=disable.disabled=false;}
+    }
+    save.addEventListener("click",()=>update(true));disable.addEventListener("click",()=>update(false));
+    section.append(profile,primary,secondary,save,disable,message);
+    const router=await getJSON("api/network/router");
+    section.append(element("h3","Direct OpenWrt WAN"),element("p",router.status.replaceAll("_"," ")));
+    if(router.status==="reported")section.append(element("p",router.scope+" · RX "+formatBytes(router.rx)+" · TX "+formatBytes(router.tx)));
   }catch{section.append(element("p","Network measurements unavailable."));}
 }
 

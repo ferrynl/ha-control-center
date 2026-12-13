@@ -27,9 +27,11 @@ def collect(profile, ipv4=None, runner=probe):
             "checked_at":datetime.now(timezone.utc).isoformat()}
 
 class DNSMonitor:
-    def __init__(self):
+    def __init__(self,settings=None):
+        self.settings=settings
         self.snapshot={"status":"not_configured","results":[]}
     def run(self,stop):
         while not stop.is_set():
-            self.snapshot=collect(os.environ.get("CC_NEXTDNS_PROFILE",""),{method:os.environ.get("CC_NEXTDNS_"+method.upper(),"") for method in IPV4_RANGES})
+            config=self.settings.read() if self.settings else {"profile":os.environ.get("CC_NEXTDNS_PROFILE",""),**{method:os.environ.get("CC_NEXTDNS_"+method.upper(),"") for method in IPV4_RANGES}}
+            self.snapshot=collect(config.get("profile",""),config)
             stop.wait(300)
