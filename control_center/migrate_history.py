@@ -13,11 +13,12 @@ from time import monotonic
 from .destination_migration import copy_destinations
 from .health_migration import copy_health
 from .extra_migration import copy_extra
+from .security_migration import copy_security
 
 MAX_SOURCE_BYTES = 1024 * 1024 * 1024
 MAX_EXPORT_BYTES = 16 * 1024 * 1024
 MAX_TRAFFIC_ROWS = 1_000_000
-MAX_PERFORMANCE_ROWS = 1440
+MAX_PERFORMANCE_ROWS = 2160
 FORMAT_VERSION = 1
 TRAFFIC_COLUMNS = ("hour", "kind", "source", "label", "rx", "tx")
 
@@ -151,6 +152,7 @@ def migrate(output, bandwidth=None, security=None):
                     raise ValueError("Traffic count or byte totals changed during migration.")
             if security is not None:
                 target.executemany("INSERT INTO security_performance VALUES (?, ?, ?, ?)", performance_rows(security))
+            security_history = copy_security(security,target) if security is not None else None
             destinations = copy_destinations(bandwidth,target) if bandwidth is not None else None
             health = copy_health(bandwidth,target) if bandwidth is not None else {}
             extra = copy_extra(bandwidth,target) if bandwidth is not None else {}
@@ -172,6 +174,9 @@ def migrate(output, bandwidth=None, security=None):
             if extra:
                 summary["extra"] = extra
                 summary["scope"] = "Known bandwidth tables and supported performance history; unknown tables excluded."
+            if security_history is not None:
+                summary["security_history"] = security_history
+                summary["scope"] += " Security observations included."
             if target.execute("PRAGMA quick_check(1)").fetchone() != ("ok",):
                 raise ValueError("The new history database failed the SQLite integrity check.")
 
