@@ -10,6 +10,8 @@ from . import VERSION
 from .bandwidth import BandwidthMonitor
 from .imported_history import read_import
 from .modules import overview
+from .docker_storage import merge as merge_docker
+from .docker_snapshot import read_snapshot as read_docker
 from .network_bridge import NetworkMonitor
 from .dns_monitor import DNSMonitor
 from .active_preferences import status as preference_status
@@ -171,7 +173,7 @@ class Handler(BaseHTTPRequestHandler):
             body = self.encode_json(read_snapshot(os.environ.get("CONTROL_CENTER_SMART_SNAPSHOT") or None))
             kind = "application/json"
         elif path == "/api/storage":
-            body = self.encode_json(self.storage.snapshot)
+            body = self.encode_json(merge_docker(self.storage.snapshot,read_docker(os.environ.get('CC_DOCKER_SNAPSHOT'))))
             kind = "application/json"
         elif path.startswith("/api/storage/history/"):
             slug = path.removeprefix("/api/storage/history/")

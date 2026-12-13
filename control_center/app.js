@@ -137,8 +137,8 @@ async function loadStorage(section) {
     }
     if (!inventory.apps.length) return;
 
-    section.append(element("p", "Reported totals cover app data and configuration. Database and image sizes require separate measurements."));
-    const table = makeTable(["App", "Data", "Configuration", "Reported total", "Coverage"]);
+    section.append(element("p", "Reported totals cover app data and configuration. Docker sizes are separate and must not be added across apps; database sizes remain separate."));
+    const table = makeTable(["App", "Data", "Configuration", "Reported total", "Coverage", "Image", "Unique image", "Writable layer"]);
     const history = element("div");
     history.setAttribute("aria-live", "polite");
     const views = new Map();
@@ -148,7 +148,7 @@ async function loadStorage(section) {
       button.setAttribute("aria-pressed", "false");
       button.addEventListener("click", () => select(app));
       views.set(app.slug, button);
-      addRow(table.rows, [button, ...storageCells(app)]);
+      addRow(table.rows, [button, ...storageCells(app), ...[app.image_bytes,app.unique_image_bytes,app.writable_bytes].map(v=>formatBytes(v??null))]);
     }
     function select(app) {
       for (const [slug, button] of views) button.setAttribute("aria-pressed", String(slug === app.slug));
