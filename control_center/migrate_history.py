@@ -11,6 +11,7 @@ import tempfile
 from time import monotonic
 
 from .destination_migration import copy_destinations
+from .health_migration import copy_health
 
 MAX_SOURCE_BYTES = 1024 * 1024 * 1024
 MAX_EXPORT_BYTES = 16 * 1024 * 1024
@@ -150,6 +151,7 @@ def migrate(output, bandwidth=None, security=None):
             if security is not None:
                 target.executemany("INSERT INTO security_performance VALUES (?, ?, ?, ?)", performance_rows(security))
             destinations = copy_destinations(bandwidth,target) if bandwidth is not None else None
+            health = copy_health(bandwidth,target) if bandwidth is not None else {}
             summary = {
                 "format_version": FORMAT_VERSION,
                 "traffic_verified": bandwidth is not None,
@@ -162,6 +164,9 @@ def migrate(output, bandwidth=None, security=None):
             if destinations is not None:
                 summary["destinations"] = destinations
                 summary["scope"] = "Traffic, app destinations and performance only; other source tables are not imported."
+            if health:
+                summary["health"] = health
+                summary["scope"] = "Traffic, available destinations, health and performance only; other source tables are not imported."
             if target.execute("PRAGMA quick_check(1)").fetchone() != ("ok",):
                 raise ValueError("The new history database failed the SQLite integrity check.")
 
