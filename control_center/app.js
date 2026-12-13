@@ -521,6 +521,21 @@ async function loadMigration(section) {
     const saveSettings=element("button","Save reviewed preferences");saveSettings.type="button";saveSettings.disabled=true;
     const settingsResult=element("div");settingsResult.setAttribute("aria-live","polite");
     section.append(element("h3","Settings migration preview"),element("p","Only supported non-secret preferences are shown. Credentials and endpoints must be configured locally. Nothing is applied."),settingsFile,settingsButton,saveSettings,settingsResult);
+    const localSettings=element("button","Preview local settings");localSettings.type="button";
+    section.append(localSettings);
+    localSettings.addEventListener("click",async()=>{
+      reviewedSettings=null;saveSettings.disabled=true;localSettings.disabled=true;
+      try{
+        const response=await fetch("api/migration/settings/local-preview",{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":"settings-local-preview"},body:source.value});
+        if(!response.ok)throw Error();
+        const data=await response.json(),table=makeTable(["Preference","Value"]);
+        reviewedSettings=Object.keys(data.settings).length?data.settings:null;
+        saveSettings.disabled=!reviewedSettings;
+        for(const [key,value] of Object.entries(data.settings))addRow(table.rows,[key,String(value)]);
+        settingsResult.replaceChildren(table.wrapper,element("p","Reconfigure locally: "+(data.reconfigure.join(", ")||"None detected")));
+      }catch{settingsResult.textContent="Local settings snapshot unavailable or invalid.";}
+      finally{localSettings.disabled=false;}
+    });
     settingsFile.addEventListener("change",()=>{reviewedSettings=null;saveSettings.disabled=true;});
     saveSettings.addEventListener("click",async()=>{
       if(!reviewedSettings||!window.confirm("Save these preferences without activating collectors?"))return;

@@ -9,7 +9,8 @@ from contextlib import contextmanager
 from .migration_upload import LIMITS
 
 ROOT = "/share/control-center-migration"
-NAMES = {"bandwidth":"bandwidth.sqlite3","security":"security.json"}
+NAMES = {"bandwidth":"bandwidth.sqlite3","security":"security.json","bandwidth-settings":"bandwidth-settings.json","security-settings":"security-settings.json"}
+SOURCE_LIMITS = {**LIMITS,"bandwidth-settings":65536,"security-settings":65536}
 
 @contextmanager
 def open_source(source, root=ROOT):
@@ -20,7 +21,7 @@ def open_source(source, root=ROOT):
         fd = os.open(NAMES[source], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
         with os.fdopen(fd,"rb") as stream:
             info = os.fstat(stream.fileno())
-            if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= LIMITS[source]:
+            if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= SOURCE_LIMITS[source]:
                 raise ValueError("Invalid local snapshot")
             yield stream, info.st_size
     finally:

@@ -21,3 +21,12 @@ class LocalMigrationTests(unittest.TestCase):
             (root/"secret").write_bytes(b"secret")
             (root/"security.json").symlink_to(root/"secret")
             self.assertEqual(availability(root)["security"]["status"],"unavailable")
+
+    def test_local_settings_bounds(self):
+        with tempfile.TemporaryDirectory() as work:
+            root=Path(work)
+            (root/"bandwidth-settings.json").write_bytes(b'{"track_peers":true}')
+            with open_source("bandwidth-settings",root) as (stream,size):
+                self.assertEqual(stream.read(),b'{"track_peers":true}')
+            (root/"security-settings.json").write_bytes(b"x"*65537)
+            self.assertEqual(availability(root)["security-settings"]["status"],"unavailable")

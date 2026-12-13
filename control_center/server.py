@@ -79,7 +79,7 @@ class Handler(BaseHTTPRequestHandler):
             except (OSError,ValueError,RecursionError):self.send_error(400,"Invalid DNS settings")
             finally:self.migration_lock.release()
             return
-        if self.path in ("/api/migration/settings/preview", "/api/migration/settings/save"):
+        if self.path in ("/api/migration/settings/preview", "/api/migration/settings/save", "/api/migration/settings/local-preview"):
             action = self.path.rsplit("/",1)[1]
             if self.headers.get("X-CC-Migration") != "settings-"+action or self.headers.get("Content-Type") != "application/octet-stream" or self.headers.get("Transfer-Encoding"):
                 self.send_error(400)
@@ -90,7 +90,15 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 self.connection.settimeout(15)
                 length=int(self.headers.get("Content-Length","0"))
-                if action=="preview":
+                if action=="local-preview":
+                    if length not in (8,9):
+                        raise ValueError("Invalid source length")
+                    raw=self.rfile.read(length)
+                    if raw not in (b"bandwidth",b"security"):
+                        raise ValueError("Invalid source")
+                    with open_source(raw.decode()+"-settings") as (stream,size):
+                        result=preview_settings(stream,size)
+                elif action=="preview":
                     result=preview_settings(self.rfile,length)
                 else:
                     if not 0<length<=65536:
