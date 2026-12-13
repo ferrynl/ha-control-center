@@ -9,6 +9,7 @@ from pathlib import Path
 from . import VERSION
 from .imported_history import read_import
 from .modules import overview
+from .smart_snapshot import read_snapshot
 from .storage_history import StorageHistory
 from .storage_inventory import valid_slug
 from .storage_monitor import StorageMonitor
@@ -35,6 +36,9 @@ class Handler(BaseHTTPRequestHandler):
             kind = "application/json"
         elif path == "/api/imported-history":
             body = self.encode_json(read_import(os.environ.get("CONTROL_CENTER_IMPORTED_HISTORY_PATH") or None))
+            kind = "application/json"
+        elif path == "/api/storage/smart":
+            body = self.encode_json(read_snapshot(os.environ.get("CONTROL_CENTER_SMART_SNAPSHOT") or None))
             kind = "application/json"
         elif path == "/api/storage":
             body = self.encode_json(self.storage.snapshot)
