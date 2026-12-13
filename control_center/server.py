@@ -10,6 +10,8 @@ from . import VERSION
 from .bandwidth import BandwidthMonitor
 from .imported_history import read_import
 from .modules import overview
+from .network_bridge import NetworkMonitor
+from .active_preferences import status as preference_status
 from .migration_upload import preview_upload
 from .migration_store import MigrationStore
 from .settings_migration import preview_settings
@@ -30,6 +32,7 @@ class Handler(BaseHTTPRequestHandler):
     settings_store = SettingsStore('/data/control-center')
     migration_store = MigrationStore('/data/control-center')
     bandwidth = BandwidthMonitor()
+    network = NetworkMonitor()
     performance = PerformanceMonitor()
     storage = StorageMonitor(StorageHistory(os.environ.get(
         "CONTROL_CENTER_HISTORY_PATH", "/data/storage-history.sqlite3"
@@ -120,6 +123,8 @@ class Handler(BaseHTTPRequestHandler):
             for module in modules:
                 if module["key"] == "storage":
                     module["status"] = self.storage.snapshot["status"]
+                elif module["key"] == "network":
+                    module["status"] = self.network.snapshot["status"]
                 elif module["key"] == "bandwidth":
                     module["status"] = self.bandwidth.snapshot["status"]
                 elif module["key"] == "performance":
@@ -147,6 +152,9 @@ class Handler(BaseHTTPRequestHandler):
             kind = "application/json"
         elif path == "/api/imported-history":
             body = self.encode_json(self.migration_store.read() if not os.environ.get("CONTROL_CENTER_IMPORTED_HISTORY_PATH") else read_import(os.environ["CONTROL_CENTER_IMPORTED_HISTORY_PATH"]))
+            kind = "application/json"
+        elif path == "/api/network":
+            body = self.encode_json({**self.network.snapshot,"preferences":preference_status(self.settings_store.read()["settings"])})
             kind = "application/json"
         elif path == "/api/bandwidth":
             body = self.encode_json(self.bandwidth.snapshot)
@@ -196,7 +204,7 @@ if __name__ == "__main__":
     stop = Event()
     collectors = [
         Thread(target=monitor.run, args=(stop,), daemon=True)
-        for monitor in (Handler.storage, Handler.bandwidth, Handler.performance)
+        for monitor in (Handler.storage, Handler.bandwidth, Handler.performance, Handler.network)
     ]
     with ThreadingHTTPServer(("0.0.0.0", 8099), Handler) as server:
         for collector in collectors:

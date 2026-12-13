@@ -4,7 +4,7 @@ import json
 import os
 import re
 
-BANDWIDTH_ENTITY = re.compile(r"sensor\.ha_bandwidth_(?:host|openwrt|modem)_day_(?:rx|tx)")
+BANDWIDTH_ENTITY = re.compile(r"sensor\.ha_bandwidth_(?:host|openwrt|modem)_(?:day|week|month|year)_(?:rx|tx)")
 
 def read(path, token=None):
     if path not in ("/addons", "/host/disks/default/usage?max_depth=2", "/host/info", "/backups"):

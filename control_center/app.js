@@ -480,6 +480,19 @@ async function loadMigration(section) {
   }
 }
 
+async function loadNetwork(section){
+  try{
+    const data=await getJSON("api/network");
+    section.append(element("p",data.scope));
+    const table=makeTable(["Source","Period","Download","Upload"]);
+    for(const row of data.traffic)addRow(table.rows,[row.source==="openwrt"?"OpenWrt":"Upstream modem",row.period,formatBytes(row.rx),formatBytes(row.tx)]);
+    section.append(table.wrapper);
+    const prefs=data.preferences;
+    section.append(element("p","Budget display source: "+prefs.budget.source+" · Warning preference: "+prefs.budget.warn_percent+"% · Reset day: "+prefs.budget.reset_day));
+    section.append(element("p",prefs.budget.scope),element("p","NextDNS: not connected. Pending legacy preferences: "+prefs.pending_preferences.length));
+  }catch{section.append(element("p","Network measurements unavailable."));}
+}
+
 async function load() {
   const target = document.getElementById("modules");
   const nav = document.getElementById("navigation");
@@ -496,6 +509,7 @@ async function load() {
       const link = element("a", module.label);
       link.href = "#" + section.id;
       nav.append(link);
+      if (module.key === "network") loadNetwork(section);
       if (module.key === "migration") loadMigration(section);
       if (module.key === "performance") loadPerformance(section);
       if (module.key === "security") loadSecurity(section);
