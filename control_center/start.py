@@ -1,6 +1,7 @@
 """Prepare the HAOS data directory, then run the ingress service unprivileged."""
 import ctypes
 import os
+import stat
 import sys
 
 UID = GID = 10001
@@ -17,8 +18,12 @@ def prepare_history_directory():
             pass
         child = os.open(HISTORY_DIRECTORY, flags, dir_fd=parent)
         try:
-            os.fchown(child, UID, GID)
-            os.fchmod(child, 0o700)
+            metadata = os.fstat(child)
+            if metadata.st_uid == 0:
+                os.fchmod(child, 0o700)
+                os.fchown(child, UID, GID)
+            elif (metadata.st_uid, metadata.st_gid, stat.S_IMODE(metadata.st_mode)) != (UID, GID, 0o700):
+                raise PermissionError("Unexpected Control Center history directory ownership or permissions")
         finally:
             os.close(child)
     finally:

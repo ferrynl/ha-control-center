@@ -6,6 +6,8 @@ work="$(mktemp -d)"
 network=control-center-acceptance
 app=control-center-test
 cleanup() {
+  local result=$?
+  if (( result != 0 )); then docker logs "$app" 2>&1 || true; fi
   docker rm -f "$app" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
   sudo rm -- "$work/data/control-center/storage-history.sqlite3" 2>/dev/null || true
@@ -13,7 +15,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mkdir "$work/data"
+mkdir -m 755 "$work/data"
 sudo chown root:root "$work/data"
 chmod 755 "$work"
 docker network create --internal --subnet 172.30.32.0/24 "$network"
@@ -26,19 +28,20 @@ verify() {
   docker run --rm -i --network "$network" --ip 172.30.32.2 --entrypoint python "$image" - <<'PY'
 import json
 import time
-from urllib.request import urlopen
+from urllib.request import ProxyHandler, build_opener
 
+urlopen = build_opener(ProxyHandler({})).open
 base = "http://172.30.32.3:8099"
 for attempt in range(30):
     try:
         with urlopen(base + "/api/storage", timeout=2) as response:
             if json.load(response)["history_status"] == "available":
                 break
-    except OSError:
-        pass
+    except OSError as error:
+        last_error = error
     time.sleep(1)
 else:
-    raise AssertionError("Storage did not become available")
+    raise AssertionError(f"Storage did not become available: {locals().get('last_error')}")
 with urlopen(base + "/api/overview", timeout=2) as response:
     assert json.load(response)["version"] == "0.2.0-beta.6"
 with urlopen(base + "/api/security", timeout=2) as response:
