@@ -19,6 +19,11 @@ def prepare_history_directory():
             os.mkdir(HISTORY_DIRECTORY, mode=0o700, dir_fd=parent)
         except FileExistsError:
             pass
+        # On restart root has no DAC_OVERRIDE; inspect the already-private directory
+        # without opening it for reading. Revalidate it after dropping privileges.
+        existing = os.stat(HISTORY_DIRECTORY, dir_fd=parent, follow_symlinks=False)
+        if os.getuid() == 0 and stat.S_ISDIR(existing.st_mode) and (existing.st_uid, existing.st_gid, stat.S_IMODE(existing.st_mode)) == (UID, GID, 0o700):
+            return
         child = os.open(HISTORY_DIRECTORY, flags, dir_fd=parent)
         try:
             metadata = os.fstat(child)
