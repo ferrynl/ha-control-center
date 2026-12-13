@@ -1,0 +1,29 @@
+name: Engineering Quality
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Test and measure coverage
+        run: |
+          python3 -m pip install coverage
+          python3 -m coverage run --source=control_center -m unittest discover -s tests -v
+          python3 -m coverage report -m
+          python3 -m coverage xml
+          node --check control_center/app.js
+          git diff --check HEAD
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: python-coverage
+          path: coverage.xml
+          retention-days: 14
