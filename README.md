@@ -1,6 +1,6 @@
 # Home Control Center
 
-**0.2.0-beta.6.1 — development foundation**
+**0.2.0-beta.7 — development foundation**
 
 A local Home Assistant management workspace combining HA Bandwidth and Security Center Pro. Existing installations remain supported and untouched during development.
 

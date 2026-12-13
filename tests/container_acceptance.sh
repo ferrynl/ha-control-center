@@ -43,7 +43,7 @@ for attempt in range(30):
 else:
     raise AssertionError(f"Storage did not become available: {locals().get('last_error')}")
 with urlopen(base + "/api/overview", timeout=2) as response:
-    assert json.load(response)["version"] == "0.2.0-beta.6.1"
+    assert json.load(response)["version"] == "0.2.0-beta.7"
 with urlopen(base + "/api/security", timeout=2) as response:
     checks = {row["key"]: row["status"] for row in json.load(response)["checks"]}
     assert checks["non_root"] == checks["effective_capabilities"] == checks["no_new_privileges"] == "ok", checks
