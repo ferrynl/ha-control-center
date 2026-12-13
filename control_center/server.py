@@ -184,8 +184,8 @@ class Handler(BaseHTTPRequestHandler):
                 if action=="local-import" and not re.fullmatch(r"[a-f0-9]{64}",digest):
                     raise ValueError("Preview digest required")
                 with open_source(source) as (stream, size):
-                    result = (preview_upload(stream,size,source,"/data/control-center") if action=="local-preview" else
-                              self.migration_store.import_upload(stream,size,source,digest))
+                    result = (self.migration_store.preview_local(stream,size,source) if action=="local-preview" else
+                              self.migration_store.import_local(stream,size,source,digest))
             elif action=="preview":
                 result=preview_upload(self.rfile,length,source,"/data/control-center")
             elif action=="import":
