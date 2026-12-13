@@ -17,6 +17,7 @@ MODULES = (
     Module("backups", "Backups"),
     Module("health", "Health center"),
     Module("incidents", "Logs & incidents"),
+    Module("migration", "Settings · Migration"),
 )
 
 def overview(modules=MODULES):

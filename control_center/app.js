@@ -383,6 +383,18 @@ async function loadSecurity(section) {
   }
 }
 
+async function loadMigration(section) {
+  try {
+    const data=await getJSON("api/migration");
+    section.append(element("p",data.scope));
+    const table=makeTable(["Source app","Detection","Version"]);
+    for(const row of data.sources) addRow(table.rows,[row.source==="bandwidth"?"HA Bandwidth":"Security Center Pro (test)",row.status.replaceAll("_"," "),row.version||"Unknown"]);
+    section.append(table.wrapper,element("p","No changes are made to the original apps. Migration execution is not yet available in this interface."));
+  } catch {
+    section.append(element("p","Source detection unavailable."));
+  }
+}
+
 async function load() {
   const target = document.getElementById("modules");
   const nav = document.getElementById("navigation");
@@ -399,6 +411,7 @@ async function load() {
       const link = element("a", module.label);
       link.href = "#" + section.id;
       nav.append(link);
+      if (module.key === "migration") loadMigration(section);
       if (module.key === "performance") loadPerformance(section);
       if (module.key === "security") loadSecurity(section);
       if (module.key === "bandwidth") loadBandwidth(section);

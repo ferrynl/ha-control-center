@@ -10,6 +10,7 @@ from . import VERSION
 from .bandwidth import BandwidthMonitor
 from .imported_history import read_import
 from .modules import overview
+from .migration_inventory import inventory as migration_inventory
 from .performance import PerformanceMonitor
 from .runtime_security import collect as runtime_security
 from .smart_snapshot import read_snapshot
@@ -55,6 +56,9 @@ class Handler(BaseHTTPRequestHandler):
             kind = "application/json"
         elif path == "/api/security":
             body = self.encode_json(runtime_security())
+            kind = "application/json"
+        elif path == "/api/migration":
+            body = self.encode_json(migration_inventory())
             kind = "application/json"
         elif path == "/api/imported-history":
             body = self.encode_json(read_import(os.environ.get("CONTROL_CENTER_IMPORTED_HISTORY_PATH") or None))
