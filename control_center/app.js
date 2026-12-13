@@ -548,7 +548,31 @@ async function loadMigration(section) {
     }
     localPreview.addEventListener("click",()=>localOperation("local-preview"));
     localImport.addEventListener("click",()=>localOperation("local-import"));
-    section.append(localTable.wrapper,localPreview,localImport,localStatus);
+    const prepare=element("button","Prepare selected source");prepare.type="button";
+    prepare.addEventListener("click",async()=>{
+      const selection={source:source.value,mode:mode.value,slug:mode.value==="manual"?slug.value.trim():mode.value==="select"?installed.value:""};
+      if(!window.confirm("Prepare a local copy from the selected app? Other apps with share access may read the copy. Original data remains unchanged."))return;
+      prepare.disabled=localPreview.disabled=localImport.disabled=true;localApproved=null;
+      localStatus.textContent="Preparing source snapshot…";
+      try{
+        const route=await fetch("api/migration/source/prepare",{method:"POST",headers:{"Content-Type":"application/json","X-CC-Migration":"source-prepare"},body:JSON.stringify(selection)});
+        if(!route.ok)throw Error();
+        const data=await route.json();
+        if(!/^\/api\/hassio_ingress\/[A-Za-z0-9_-]{16,128}\/api\/migration\/prepare$/.test(data.path))throw Error();
+        const header=selection.source==="bandwidth"?"X-HA-Bandwidth-Migration":"X-Security-Center-Migration";
+        if(data.header!==header)throw Error();
+        const response=await fetch(data.path,{method:"POST",headers:{[header]:"1"},body:"",credentials:"same-origin",redirect:"error"});
+        if(!response.ok)throw Error();
+        const prepared=await response.json();
+        if(prepared.ok!==true&&prepared.status!=="prepared")throw Error();
+        if(source.value!==selection.source||mode.value!==selection.mode||(selection.mode==="manual"&&slug.value.trim()!==selection.slug)||(selection.mode==="select"&&installed.value!==selection.slug)){
+          localStatus.textContent="Snapshot prepared. Select the corresponding source before preview.";return;
+        }
+        await localOperation("local-preview");
+      }catch{localStatus.textContent="Source preparation failed. Check source version, ingress session and share permissions.";}
+      finally{prepare.disabled=localPreview.disabled=false;localImport.disabled=localApproved?.kind!==source.value;}
+    });
+    section.append(localTable.wrapper,prepare,localPreview,localImport,localStatus);
     const settingsFile=element("input");settingsFile.type="file";settingsFile.accept=".json";settingsFile.setAttribute("aria-label","Legacy settings JSON");
     const settingsButton=element("button","Preview settings");settingsButton.type="button";
     let reviewedSettings=null;
