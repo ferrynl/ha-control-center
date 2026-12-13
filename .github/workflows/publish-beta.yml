@@ -1,0 +1,75 @@
+name: Publish Control Center beta images
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-beta.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: control-center-beta-images
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            platform: amd64
+            runner: ubuntu-24.04
+            scanner: https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+            scanner_sha: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+          - arch: aarch64
+            platform: arm64
+            runner: ubuntu-24.04-arm
+            scanner: https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-ARM64.tar.gz
+            scanner_sha: fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      ARCH: ${{ matrix.arch }}
+      PLATFORM: ${{ matrix.platform }}
+      SCANNER_URL: ${{ matrix.scanner }}
+      SCANNER_SHA: ${{ matrix.scanner_sha }}
+      VERSION: 0.2.0-beta.6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and verify the exact HAOS image
+        run: |
+          set -euo pipefail
+          test "$(python3 -c 'from control_center import VERSION; print(VERSION)')" = "$VERSION"
+          docker build --pull --build-arg "CC_VERSION=$VERSION" --build-arg "CC_HASS_ARCH=$ARCH" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t control-center:beta .
+          test "$(docker image inspect --format '{{.Architecture}}' control-center:beta)" = "$PLATFORM"
+          bash tests/container_acceptance.sh control-center:beta
+      - name: Scan the exact image for vulnerabilities
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/trivy.tar.gz"
+          curl --fail --silent --show-error --location --retry 2 "$SCANNER_URL" -o "$archive"
+          printf '%s  %s\n' "$SCANNER_SHA" "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" trivy
+          "$RUNNER_TEMP/trivy" image --scanners vuln --severity HIGH,CRITICAL --format table control-center:beta
+          "$RUNNER_TEMP/trivy" image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+            --skip-db-update control-center:beta
+      - name: Publish the tested beta image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/ferrynl/ha-control-center-$ARCH:$VERSION"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if docker buildx imagetools inspect "$image" >/dev/null 2>&1; then
+            echo "Version already exists for $ARCH"
+            exit 0
+          fi
+          docker tag control-center:beta "$image"
+          docker push "$image" | tee "$RUNNER_TEMP/push.log"
+          digest="$(sed -nE 's/.*digest: (sha256:[0-9a-f]{64}).*/\1/p' "$RUNNER_TEMP/push.log")"
+          test -n "$digest"
+          echo "`$image` → `$digest`" >> "$GITHUB_STEP_SUMMARY"

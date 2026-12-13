@@ -16,7 +16,7 @@ Every issue has acceptance criteria. Record the exact commit, test run and remai
 
 - Daily Supervisor app storage, UTC retention (90 days), restart/concurrent writes, and partial totals in the browser (#3)
 
-Storage collection starts with the server and refreshes hourly. History persists in `/data/storage-history.sqlite3`. Set `CONTROL_CENTER_HISTORY_PATH` when testing with a different writable directory. Database-size evidence and host-mounted volume permissions require separate verification.
+Storage collection starts with the server and refreshes hourly. History persists in `/data/control-center/storage-history.sqlite3`. Set `CONTROL_CENTER_HISTORY_PATH` when testing with a different writable directory. Database-size evidence and host-mounted volume permissions require separate verification.
 
 - Offline migration of HA Bandwidth hourly traffic and Security Center schema 3 performance history. Fixtures cover rollback, duplicates, the source remaining byte-for-byte unchanged, and dashboard rendering (#4, #5, #6).
 
@@ -29,4 +29,4 @@ Build the optional collector with `docker build --target smart-worker -t control
 - Read-only live Bandwidth view uses the six default Home Assistant sensors for today's aggregate host, OpenWrt and modem traffic. Include `homeassistant_api: true` in the HAOS app manifest for Supervisor's Core proxy and enable MQTT publishing in HA Bandwidth. Explicit unavailable values cover renamed sensors, wrong units and expired reports (#4).
 
 ## Remaining release gates
-Real SMART hardware access (#2); HAOS persistence and separate database-size evidence (#3); full network and security integration (#4, #5); migration and rollback (#6); image vulnerability scanning and real HAOS installation (#7). No release until required gates pass.
+Real SMART hardware access (#2); HAOS persistence and separate database-size evidence (#3); full network and security integration (#4, #5); migration and rollback (#6); image vulnerability scanning and real HAOS installation (#7). An explicitly labeled experimental HAOS build can be published after native container, restart and vulnerability checks pass. Real HAOS acceptance remains required for promotion beyond the beta test channel.
