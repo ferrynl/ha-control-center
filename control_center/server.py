@@ -11,6 +11,7 @@ from .bandwidth import BandwidthMonitor
 from .imported_history import read_import
 from .modules import overview
 from .network_bridge import NetworkMonitor
+from .dns_monitor import DNSMonitor
 from .active_preferences import status as preference_status
 from .migration_upload import preview_upload
 from .migration_store import MigrationStore
@@ -33,6 +34,7 @@ class Handler(BaseHTTPRequestHandler):
     migration_store = MigrationStore('/data/control-center')
     bandwidth = BandwidthMonitor()
     network = NetworkMonitor()
+    dns = DNSMonitor()
     performance = PerformanceMonitor()
     storage = StorageMonitor(StorageHistory(os.environ.get(
         "CONTROL_CENTER_HISTORY_PATH", "/data/storage-history.sqlite3"
@@ -153,6 +155,9 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/imported-history":
             body = self.encode_json(self.migration_store.read() if not os.environ.get("CONTROL_CENTER_IMPORTED_HISTORY_PATH") else read_import(os.environ["CONTROL_CENTER_IMPORTED_HISTORY_PATH"]))
             kind = "application/json"
+        elif path == "/api/network/dns":
+            body = self.encode_json(self.dns.snapshot)
+            kind = "application/json"
         elif path == "/api/network":
             body = self.encode_json({**self.network.snapshot,"preferences":preference_status(self.settings_store.read()["settings"])})
             kind = "application/json"
@@ -204,7 +209,7 @@ if __name__ == "__main__":
     stop = Event()
     collectors = [
         Thread(target=monitor.run, args=(stop,), daemon=True)
-        for monitor in (Handler.storage, Handler.bandwidth, Handler.performance, Handler.network)
+        for monitor in (Handler.storage, Handler.bandwidth, Handler.performance, Handler.network, Handler.dns)
     ]
     with ThreadingHTTPServer(("0.0.0.0", 8099), Handler) as server:
         for collector in collectors:

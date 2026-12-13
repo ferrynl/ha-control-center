@@ -489,7 +489,12 @@ async function loadNetwork(section){
     section.append(table.wrapper);
     const prefs=data.preferences;
     section.append(element("p","Budget display source: "+prefs.budget.source+" · Warning preference: "+prefs.budget.warn_percent+"% · Reset day: "+prefs.budget.reset_day));
-    section.append(element("p",prefs.budget.scope),element("p","NextDNS: not connected. Pending legacy preferences: "+prefs.pending_preferences.length));
+    section.append(element("p",prefs.budget.scope),element("p","Pending legacy preferences: "+prefs.pending_preferences.length));
+    const dns=await getJSON("api/network/dns");
+    section.append(element("h3","NextDNS direct checks"),element("p",dns.status.replaceAll("_"," ")));
+    const dnsTable=makeTable(["Method","Replies","Average","Jitter"]);
+    for(const row of dns.results)addRow(dnsTable.rows,[row.method,String(row.received??"—")+" / "+String(row.sent??"—"),row.avg_ms==null?"Unavailable":row.avg_ms+" ms",row.jitter_ms==null?"Unavailable":row.jitter_ms+" ms"]);
+    section.append(dnsTable.wrapper);
   }catch{section.append(element("p","Network measurements unavailable."));}
 }
 
