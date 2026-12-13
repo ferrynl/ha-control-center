@@ -28,6 +28,7 @@ from .settings_migration import preview_settings
 from .settings_store import SettingsStore
 from .migration_inventory import inventory as migration_inventory, installed_sources, check_selection
 from .performance import PerformanceMonitor
+from .source_prepare import prepare_route
 from .runtime_security import collect as runtime_security
 from .smart_snapshot import read_snapshot
 from .storage_history import StorageHistory
@@ -80,8 +81,9 @@ class Handler(BaseHTTPRequestHandler):
             except (OSError,ValueError,RecursionError):self.send_error(400,"Invalid DNS settings")
             finally:self.migration_lock.release()
             return
-        if self.path == "/api/migration/source/check":
-            if self.headers.get("X-CC-Migration") != "source-check" or self.headers.get("Content-Type") != "application/json" or self.headers.get("Transfer-Encoding"):
+        if self.path in ("/api/migration/source/check","/api/migration/source/prepare"):
+            preparing=self.path.endswith("/prepare")
+            if self.headers.get("X-CC-Migration") != ("source-prepare" if preparing else "source-check") or self.headers.get("Content-Type") != "application/json" or self.headers.get("Transfer-Encoding"):
                 self.send_error(400)
                 return
             try:
@@ -95,7 +97,7 @@ class Handler(BaseHTTPRequestHandler):
                 request=json.loads(raw)
                 if not isinstance(request,dict) or set(request)!={"source","mode","slug"}:
                     raise ValueError("Invalid selection")
-                result=check_selection(request["source"],request["mode"],request["slug"])
+                result=(prepare_route if preparing else check_selection)(request["source"],request["mode"],request["slug"])
                 body=self.encode_json(result)
                 self.send_response(200)
                 self.send_header("Content-Type","application/json")
