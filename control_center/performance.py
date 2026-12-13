@@ -1,5 +1,6 @@
 """Local Linux resource measurements; scope is the visible kernel, not app attribution."""
 from pathlib import Path
+from .performance_history import PerformanceHistory
 from datetime import datetime, timezone
 
 def memory(path=Path("/proc/meminfo")):
@@ -41,6 +42,7 @@ def cpu_percent(previous,current):
 
 class PerformanceMonitor:
     def __init__(self):
+        self.history=PerformanceHistory()
         self.snapshot={"status":"unavailable","cpu":None,"ram":None,"swap":None,"checked_at":None}
     def run(self,stop):
         previous=cpu_ticks()
@@ -52,3 +54,4 @@ class PerformanceMonitor:
             self.snapshot={"status":"partial" if cpu is not None or mem["ram"]["total_bytes"] is not None else "unavailable",
                 "cpu":cpu,**mem,"checked_at":datetime.now(timezone.utc).isoformat(),
                 "scope":"Visible Linux kernel counters; not per-app or container-limit measurements"}
+            self.history.record(self.snapshot)

@@ -47,6 +47,9 @@ class Handler(BaseHTTPRequestHandler):
                     module["status"] = self.storage.backups["status"]
             body = self.encode_json({"version": VERSION, "modules": modules})
             kind = "application/json"
+        elif path == "/api/performance/history":
+            body = self.encode_json({"samples": self.performance.history.read(), "scope": "Last hour in memory; resets on restart"})
+            kind = "application/json"
         elif path == "/api/performance":
             body = self.encode_json(self.performance.snapshot)
             kind = "application/json"

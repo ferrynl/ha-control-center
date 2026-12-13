@@ -317,6 +317,36 @@ async function loadImport(target) {
   }
 }
 
+function performanceChart(samples) {
+  const chart=element("canvas");
+  chart.width=720;chart.height=190;
+  chart.setAttribute("role","img");
+  chart.setAttribute("aria-label","CPU, RAM and swap utilization over the last hour; missing values are gaps");
+  const ctx=chart.getContext("2d");
+  if(!ctx)return chart;
+  const left=38,right=700,top=18,bottom=160;
+  ctx.strokeStyle="#8194a8";
+  ctx.strokeRect(left,top,right-left,bottom-top);
+  ctx.fillStyle="#405669";
+  ctx.fillText("100%",2,top+4);ctx.fillText("0%",8,bottom);
+  const end=Date.parse(samples.at(-1)?.checked_at);
+  if(!Number.isFinite(end))return chart;
+  for(const [key,color] of [["cpu","#125b95"],["ram","#21844a"],["swap","#aa6422"]]){
+    ctx.strokeStyle=color;ctx.beginPath();
+    let previous=null;
+    for(const row of samples){
+      const time=Date.parse(row.checked_at),value=row[key];
+      if(!Number.isFinite(time)||!Number.isFinite(value)||value<0||value>100||time<end-3600000||time>end){previous=null;continue;}
+      const x=right-(end-time)/3600000*(right-left),y=bottom-value/100*(bottom-top);
+      if(previous!==null&&time-previous<=15000&&time>=previous)ctx.lineTo(x,y);else ctx.moveTo(x,y);
+      previous=time;
+    }
+    ctx.stroke();
+  }
+  ctx.fillText("60 min ago",left,180);ctx.fillText("Now",right-25,180);
+  return chart;
+}
+
 async function loadPerformance(section) {
   try {
     const data=await getJSON("api/performance");
@@ -332,8 +362,12 @@ async function loadPerformance(section) {
       addRow(table.rows,[label,formatBytes(row.used_bytes),formatBytes(row.total_bytes),formatPercent(row.percent)]);
     }
     section.append(table.wrapper);
+    const history=await getJSON("api/performance/history");
+    if(history.samples.length){
+      section.append(element("p","CPU (blue), RAM (green), swap (orange). Last hour; resets on restart."),performanceChart(history.samples));
+    }
   } catch {
-    section.append(element("p","Live performance measurements unavailable."));
+    section.append(element("p","Performance data or history unavailable."));
   }
 }
 
