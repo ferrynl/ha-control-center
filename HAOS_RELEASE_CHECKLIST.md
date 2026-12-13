@@ -10,3 +10,6 @@
 - Publish immutable tested images and update HA-apps only after release gates pass.
 
 Worker build checks do not prove host permissions, scanner database availability or actual HAOS integration.
+
+## Installation acceptance
+The current non-root image requires a preprovisioned private directory owned by UID/GID 10001 (0700). A fresh root-owned HAOS-style bind mount is explicitly tested to fail closed, not treated as an install success. Native tests also exercise both legacy import formats, stopped-container backup/archive and restoration, and rollback visibility. These synthetic tests do not validate Supervisor's real backup/restore or device access. Automatic HAOS provisioning is still a release blocker; do not publish this image as a plug-and-play update until solved.

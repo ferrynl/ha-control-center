@@ -30,7 +30,7 @@ ARG CC_VERSION=0.2.0-beta.6
 ARG CC_HASS_ARCH
 LABEL io.hass.version="${CC_VERSION}" io.hass.type="app" io.hass.arch="${CC_HASS_ARCH}" \
       org.opencontainers.image.source="https://github.com/ferrynl/ha-control-center"
-RUN mkdir -p /data /data/control-center && chown 10001:10001 /data/control-center
+RUN mkdir -p /data && install -d -m 0700 -o 10001 -g 10001 /data/control-center
 USER 10001:10001
 EXPOSE 8099
 CMD ["python", "-m", "control_center.start"]
