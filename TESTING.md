@@ -20,5 +20,9 @@ Storage collection starts with the server and refreshes hourly. History persists
 
 - Offline migration of HA Bandwidth hourly traffic and Security Center schema 3 performance history. Fixtures cover rollback, duplicates, the source remaining byte-for-byte unchanged, and dashboard rendering (#4, #5, #6).
 
+- SMART tests use SATA and NVMe fixtures, including failed drive status, permission errors, missing binaries, timeouts, and expired snapshots. CI builds the separate worker image on AMD64 and ARM64 (#2).
+
+Build the optional collector with `docker build --target smart-worker -t control-center-smart .`. The collector is a separate process that reads eligible block devices visible to it. Its `--output` must point to a snapshot file in a worker-owned directory shared with the web container read-only. Add `--once` for one collection or leave the worker running for five-minute snapshots. Set `CONTROL_CENTER_SMART_SNAPSHOT` to the mounted file path inside the web container. The dashboard button refreshes the stored snapshot. Real HAOS device and directory permissions are part of hardware acceptance.
+
 ## Remaining release gates
-SMART collector failure modes and real hardware access (#2); HAOS persistence and separate database-size evidence (#3); full network and security integration (#4, #5); migration and rollback (#6); image vulnerability scanning and real HAOS installation (#7). No release until required gates pass.
+Real SMART hardware access (#2); HAOS persistence and separate database-size evidence (#3); full network and security integration (#4, #5); migration and rollback (#6); image vulnerability scanning and real HAOS installation (#7). No release until required gates pass.

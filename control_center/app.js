@@ -161,6 +161,73 @@ async function loadStorage(section) {
   }
 }
 
+async function loadSmart(section) {
+  const panel = element("div");
+  panel.className = "smart-diagnostics";
+  const refresh = element("button", "Check collector status");
+  refresh.type = "button";
+  const result = element("div");
+  result.setAttribute("aria-live", "polite");
+  panel.append(element("h3", "SMART diagnostics"), refresh, result);
+  section.append(panel);
+
+  const reasons = {
+    disabled: "The optional collector is disabled.",
+    worker_missing: "Waiting for a collector snapshot.",
+    binary_missing: "The collector could not find smartctl.",
+    no_devices: "The collector found no supported disk devices.",
+    permission_denied: "The collector could not access a disk or its snapshot.",
+    timeout: "The collector timed out while reading a disk.",
+    unsupported: "The disk or controller did not return supported SMART measurements.",
+    invalid_output: "The collector returned incomplete or invalid data.",
+    command_failed: "The SMART command failed.",
+    stale: "The collector snapshot is older than 15 minutes or has an invalid time.",
+    reported: "SMART measurements received.",
+  };
+
+  function showFlag(value) {
+    return value === null ? "Unknown" : value ? "Yes" : "No";
+  }
+
+  async function check() {
+    refresh.disabled = true;
+    try {
+      const data = await getJSON("api/storage/smart");
+      const message = element("p", reasons[data.reason] || "SMART status is unavailable.");
+      const deviceCount = data.device_count === null ? "Unknown" : data.device_count;
+      const state = element("p", "Collector reporting: " + showFlag(data.worker_alive)
+        + " · smartctl available: " + showFlag(data.binary_available) + " · Disks found: " + deviceCount);
+      result.replaceChildren(message, state);
+      if (data.sampled_at !== null) {
+        result.append(element("p", "Last snapshot " + new Date(data.sampled_at * 1000).toLocaleString()));
+      }
+      if (data.failed_devices > 0) {
+        result.append(element("p", "Disk reads without metrics: " + data.failed_devices));
+      }
+      if (!data.devices.length) return;
+      const table = makeTable(["Disk", "SMART", "Temperature", "Power-on hours", "Wear", "Media errors",
+        "Reallocated sectors", "Pending sectors", "Uncorrectable sectors"]);
+      function reading(value, suffix = "") {
+        return value === null ? "Unavailable" : String(value) + suffix;
+      }
+      for (const disk of data.devices) {
+        addRow(table.rows, [disk.device, disk.passed === null ? "Unknown" : disk.passed ? "Passed" : "Failed",
+          reading(disk.temperature_c, " °C"), reading(disk.power_on_hours), reading(disk.wear_percent, "%"),
+          reading(disk.media_errors), reading(disk.reallocated_sectors), reading(disk.pending_sectors),
+          reading(disk.uncorrectable_sectors)]);
+      }
+      result.append(table.wrapper);
+    } catch {
+      result.textContent = "SMART diagnostics are unavailable.";
+    } finally {
+      refresh.disabled = false;
+    }
+  }
+
+  refresh.addEventListener("click", check);
+  check();
+}
+
 function formatPercent(value) {
   return value === null ? "Unavailable" : new Intl.NumberFormat(undefined, {
     style: "percent", maximumFractionDigits: 2,
@@ -215,7 +282,10 @@ async function load() {
       const link = element("a", module.label);
       link.href = "#" + section.id;
       nav.append(link);
-      if (module.key === "storage") loadStorage(section);
+      if (module.key === "storage") {
+        loadStorage(section);
+        loadSmart(section);
+      }
     }
     loadImport(target);
   } catch {

@@ -15,6 +15,10 @@ def route(request):
             "bandwidth": [{"hour": "2026-10-25T02", "kind": "host", "source": "eth0",
                            "label": "Host", "rx": 0, "tx": 128}],
             "performance": [{"sampled_at": 1797148800, "cpu": 0, "ram": None, "swap": 3}]})
+    elif name == "api/storage/smart":
+        request.fulfill(json={"reason": "permission_denied", "worker_alive": True,
+                             "binary_available": True, "device_count": 1, "sampled_at": 1797148800,
+                             "failed_devices": 1, "devices": []})
     elif name == "api/storage":
         request.fulfill(json={"status": "partial", "history_status": "available",
             "checked_at": "2026-12-13T08:03:00+00:00", "apps": [
@@ -41,6 +45,8 @@ with sync_playwright() as p:
         page.route("http://cc.test/**",route)
         page.goto("http://cc.test/")
         storage = page.locator("#module-storage")
+        storage.get_by_role("button", name="Check collector status").click()
+        storage.get_by_text("The collector could not access a disk or its snapshot.").wait_for()
         storage.get_by_role("img", name="Daily reported storage", exact=False).wait_for()
         assert storage.get_by_role("row", name="First app", exact=False).get_by_text("≥ 2 KiB").is_visible()
         storage.get_by_role("button", name="Second app").click()

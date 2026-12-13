@@ -10,3 +10,6 @@ canvas { display: block; max-width: 100%; height: auto; margin-bottom: .75rem; }
 summary { cursor: pointer; }
 
 .imported-history { grid-column: 1 / -1; min-width: 0; }
+
+.smart-diagnostics { border-top: 1px solid #dce5ef; margin-top: 1rem; padding-top: .5rem; }
+.smart-diagnostics button { font: inherit; padding: .35rem .65rem; cursor: pointer; }
