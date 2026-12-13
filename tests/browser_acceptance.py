@@ -9,13 +9,17 @@ def route(request):
             {"key":"storage","label":"Storage & SMART","status":"partial"},
             {"key":"backups","label":"Backups","status":"reported"},
             {"key":"network","label":"Network & devices","status":"unavailable"},
-            {"key":"bandwidth","label":"Traffic & bandwidth","status":"not_connected"},
+            {"key":"bandwidth","label":"Traffic & bandwidth","status":"partial"},
             {"key":"performance","label":"Performance","status":"not_connected"}]})
     elif name == "api/imported-history":
         request.fulfill(json={"status": "reported",
             "bandwidth": [{"hour": "2026-10-25T02", "kind": "host", "source": "eth0",
                            "label": "Host", "rx": 0, "tx": 128}],
             "performance": [{"sampled_at": 1797148800, "cpu": 0, "ram": None, "swap": 3}]})
+    elif name == "api/bandwidth":
+        request.fulfill(json={"status": "partial", "checked_at": "2026-12-13T08:03:00+00:00",
+            "traffic": [{"label": "OpenWrt WAN", "rx": 0, "tx": None,
+                         "rx_sampled_at": "2026-12-13T08:01:00+00:00", "tx_sampled_at": None}]})
     elif name == "api/backups":
         request.fulfill(json={"status": "reported", "checked_at": "2026-12-13T08:03:00+00:00",
             "backups": [{"date": "2026-12-12T08:00:00+00:00", "type": "full", "size_mb": 14136.2}]})
@@ -58,7 +62,9 @@ with sync_playwright() as p:
         storage.get_by_role("button", name="First app").click()
         storage.get_by_text("Show daily measurements").click()
         assert storage.get_by_text("2026-12-13", exact=True).is_visible()
-        page.locator("#module-bandwidth").get_by_text("2026-10-25T02", exact=True).wait_for()
+        bandwidth = page.locator("#module-bandwidth")
+        bandwidth.get_by_text("2026-10-25T02", exact=True).wait_for()
+        assert bandwidth.get_by_role("row", name="OpenWrt WAN", exact=False).get_by_text("0 B", exact=True).is_visible()
         assert page.locator("#module-performance").get_by_text("0%", exact=True).is_visible()
         backups = page.locator("#module-backups")
         backups.get_by_role("columnheader", name="Whole backup size").wait_for()

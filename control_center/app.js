@@ -161,6 +161,30 @@ async function loadStorage(section) {
   }
 }
 
+async function loadBandwidth(section) {
+  const panel = element("div");
+  section.append(panel);
+  try {
+    const snapshot = await getJSON("api/bandwidth");
+    if (snapshot.status === "unavailable") {
+      panel.append(element("p", "Today's traffic from HA Bandwidth is unavailable."));
+      return;
+    }
+    const table = makeTable(["Source", "Received today", "Sent today"]);
+    for (const row of snapshot.traffic) {
+      function sample(value, timestamp) {
+        const cell = element("span", formatBytes(value));
+        if (timestamp) cell.title = new Date(timestamp).toLocaleString();
+        return cell;
+      }
+      addRow(table.rows, [row.label, sample(row.rx, row.rx_sampled_at), sample(row.tx, row.tx_sampled_at)]);
+    }
+    panel.append(table.wrapper);
+  } catch {
+    panel.append(element("p", "Today's traffic from HA Bandwidth is unavailable."));
+  }
+}
+
 async function loadBackups(section) {
   try {
     const snapshot = await getJSON("api/backups");
@@ -309,6 +333,7 @@ async function load() {
       const link = element("a", module.label);
       link.href = "#" + section.id;
       nav.append(link);
+      if (module.key === "bandwidth") loadBandwidth(section);
       if (module.key === "backups") loadBackups(section);
       if (module.key === "storage") {
         loadStorage(section);

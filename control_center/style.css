@@ -15,3 +15,5 @@ summary { cursor: pointer; }
 .smart-diagnostics button { font: inherit; padding: .35rem .65rem; cursor: pointer; }
 
 #module-backups { grid-column: 1 / -1; min-width: 0; }
+
+#module-bandwidth { grid-column: 1 / -1; min-width: 0; }

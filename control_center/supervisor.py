@@ -2,10 +2,26 @@
 import http.client
 import json
 import os
+import re
+
+BANDWIDTH_ENTITY = re.compile(r"sensor\.ha_bandwidth_(?:host|openwrt|modem)_day_(?:rx|tx)")
 
 def read(path, token=None):
+    if path not in ("/addons", "/host/disks/default/usage?max_depth=2", "/host/info", "/backups"):
+        return None
+    payload = get_json(path, token)
+    return payload.get("data") if isinstance(payload, dict) and payload.get("result") == "ok" else None
+
+
+def read_bandwidth_state(entity, token=None):
+    if BANDWIDTH_ENTITY.fullmatch(entity) is None:
+        return None
+    return get_json("/core/api/states/" + entity, token)
+
+
+def get_json(path, token):
     token = os.environ.get("SUPERVISOR_TOKEN", "") if token is None else token
-    if not token or path not in ("/addons", "/host/disks/default/usage?max_depth=2", "/host/info", "/backups"):
+    if not token:
         return None
     conn = http.client.HTTPConnection("supervisor", timeout=3)
     try:
@@ -16,8 +32,7 @@ def read(path, token=None):
         raw = response.read(262145)
         if len(raw)>262144:
             return None
-        payload=json.loads(raw)
-        return payload.get("data") if isinstance(payload,dict) and payload.get("result")=="ok" else None
+        return json.loads(raw)
     except (OSError, ValueError, http.client.HTTPException, RecursionError):
         return None
     finally:

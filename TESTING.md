@@ -26,5 +26,7 @@ Build the optional collector with `docker build --target smart-worker -t control
 
 - Full and partial Supervisor backups appear in a separate inventory. Tests verify archive sizes are never attributed to individual apps (#1).
 
+- Read-only live Bandwidth view uses the six default Home Assistant sensors for today's aggregate host, OpenWrt and modem traffic. Include `homeassistant_api: true` in the HAOS app manifest for Supervisor's Core proxy and enable MQTT publishing in HA Bandwidth. Explicit unavailable values cover renamed sensors, wrong units and expired reports (#4).
+
 ## Remaining release gates
 Real SMART hardware access (#2); HAOS persistence and separate database-size evidence (#3); full network and security integration (#4, #5); migration and rollback (#6); image vulnerability scanning and real HAOS installation (#7). No release until required gates pass.
