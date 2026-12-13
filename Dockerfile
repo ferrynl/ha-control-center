@@ -15,8 +15,10 @@ ENTRYPOINT ["python", "-m", "control_center.app_database_worker"]
 FROM base AS docker-worker
 ENTRYPOINT ["python", "-m", "control_center.docker_worker"]
 
+FROM aquasec/trivy:latest AS trivy-upstream
 FROM base AS cve-worker
-RUN apk add --no-cache trivy
+COPY --from=trivy-upstream /usr/local/bin/trivy /usr/local/bin/trivy
+RUN trivy --version
 ENTRYPOINT ["python", "-m", "control_center.cve_worker"]
 
 FROM base AS web
