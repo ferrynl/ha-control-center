@@ -53,7 +53,7 @@ jobs:
       PLATFORM: ${{ matrix.platform }}
       SCANNER_URL: ${{ matrix.scanner }}
       SCANNER_SHA: ${{ matrix.scanner_sha }}
-      VERSION: 0.2.0-beta.10
+      VERSION: 0.2.0-beta.11
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
