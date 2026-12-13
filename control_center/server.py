@@ -18,6 +18,7 @@ from .network_bridge import NetworkMonitor
 from .dns_monitor import DNSMonitor
 from .dns_settings import DNSSettings
 from .router_monitor import RouterMonitor
+from .zyxel_monitor import ZyxelMonitor
 from .active_preferences import status as preference_status
 from .migration_upload import preview_upload
 from .migration_store import MigrationStore
@@ -44,6 +45,7 @@ class Handler(BaseHTTPRequestHandler):
     dns_settings = DNSSettings('/data/control-center')
     dns = DNSMonitor(dns_settings)
     router = RouterMonitor()
+    zyxel = ZyxelMonitor()
     performance = PerformanceMonitor()
     storage = StorageMonitor(StorageHistory(os.environ.get(
         "CONTROL_CENTER_HISTORY_PATH", "/data/storage-history.sqlite3"
@@ -193,6 +195,9 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/network/dns/settings":
             body = self.encode_json(self.dns_settings.public())
             kind = "application/json"
+        elif path == "/api/network/zyxel":
+            body = self.encode_json(self.zyxel.snapshot)
+            kind = "application/json"
         elif path == "/api/network/router":
             body = self.encode_json(self.router.snapshot)
             kind = "application/json"
@@ -254,7 +259,7 @@ if __name__ == "__main__":
     stop = Event()
     collectors = [
         Thread(target=monitor.run, args=(stop,), daemon=True)
-        for monitor in (Handler.storage, Handler.bandwidth, Handler.performance, Handler.network, Handler.dns, Handler.router)
+        for monitor in (Handler.storage, Handler.bandwidth, Handler.performance, Handler.network, Handler.dns, Handler.router, Handler.zyxel)
     ]
     with ThreadingHTTPServer(("0.0.0.0", 8099), Handler) as server:
         for collector in collectors:

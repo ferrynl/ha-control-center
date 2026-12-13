@@ -9,6 +9,16 @@ FROM base AS smart-worker
 RUN apk add --no-cache smartmontools
 ENTRYPOINT ["python", "-m", "control_center.smart_worker"]
 
+FROM base AS database-worker
+ENTRYPOINT ["python", "-m", "control_center.app_database_worker"]
+
+FROM base AS docker-worker
+ENTRYPOINT ["python", "-m", "control_center.docker_worker"]
+
+FROM base AS cve-worker
+RUN apk add --no-cache trivy
+ENTRYPOINT ["python", "-m", "control_center.cve_worker"]
+
 FROM base AS web
 ARG CC_VERSION=0.2.0-beta.6
 ARG CC_HASS_ARCH

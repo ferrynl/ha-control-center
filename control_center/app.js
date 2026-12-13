@@ -525,6 +525,11 @@ async function loadNetwork(section){
     const router=await getJSON("api/network/router");
     section.append(element("h3","Direct OpenWrt WAN"),element("p",router.status.replaceAll("_"," ")));
     if(router.status==="reported")section.append(element("p",router.scope+" · RX "+formatBytes(router.rx)+" · TX "+formatBytes(router.tx)));
+    const modem=await getJSON("api/network/zyxel");
+    section.append(element("h3","Direct Zyxel WAN"),element("p",modem.status.replaceAll("_"," ")));
+    const modemTable=makeTable(["Interface","Download counter","Upload counter"]);
+    for(const row of modem.interfaces)addRow(modemTable.rows,[row.name,formatBytes(row.rx),formatBytes(row.tx)]);
+    section.append(modemTable.wrapper);
   }catch{section.append(element("p","Network measurements unavailable."));}
 }
 
