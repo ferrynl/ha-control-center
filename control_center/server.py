@@ -167,9 +167,17 @@ class Handler(BaseHTTPRequestHandler):
                     module["status"] = self.performance.snapshot["status"]
                 elif module["key"] == "security":
                     module["status"] = "partial"
+                elif module["key"] in ("health", "incidents"):
+                    module["status"] = "partial"
                 elif module["key"] == "backups":
                     module["status"] = self.storage.backups["status"]
             body = self.encode_json({"version": VERSION, "modules": modules})
+            kind = "application/json"
+        elif path == "/api/incidents":
+            entries = []
+            for name, snapshot in (("Bandwidth", self.bandwidth.snapshot), ("Network", self.network.snapshot), ("NextDNS", self.dns.snapshot), ("OpenWrt", self.router.snapshot), ("Zyxel", self.zyxel.snapshot), ("Performance", self.performance.snapshot), ("Storage", self.storage.snapshot), ("Backups", self.storage.backups)):
+                entries.append({"source": name, "status": snapshot.get("status", "unavailable"), "checked_at": snapshot.get("checked_at")})
+            body = self.encode_json({"entries": entries, "scope": "Current collector diagnostics only"})
             kind = "application/json"
         elif path == "/api/performance/history":
             body = self.encode_json({"samples": self.performance.history.read(), "scope": "Last hour in memory; resets on restart"})
