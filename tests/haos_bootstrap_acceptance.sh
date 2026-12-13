@@ -50,3 +50,11 @@ test "$(sudo stat -c '%u:%g:%a' "$work/data")" = 0:0:755
 docker restart "$app"
 verify
 docker exec --user 10001:10001 "$app" python -c 'from control_center.start import prepare_history_directory; prepare_history_directory()'
+# Repeat with Docker's default capability set, closer to Supervisor's launch.
+# The web process must still have no effective capabilities and no privilege gains.
+docker rm -f "$app" >/dev/null
+docker run -d --name "$app" --network "$net" --ip 172.30.32.3 --read-only \
+  --security-opt no-new-privileges \
+  --mount "type=bind,src=$work/data,dst=/data" "$image"
+verify
+docker exec --user 10001:10001 "$app" python -c 'from pathlib import Path; s=dict(line.split(":",1) for line in Path("/proc/1/status").read_text().splitlines() if ":" in line); assert s["Uid"].split()==["10001"]*4; assert s["Gid"].split()==["10001"]*4; assert all(int(s[k],16)==0 for k in ("CapEff","CapPrm","CapAmb","CapInh")); assert s["NoNewPrivs"].strip()=="1"'

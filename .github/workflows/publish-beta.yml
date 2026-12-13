@@ -1,14 +1,33 @@
 name: Publish Control Center beta images
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/publish-beta.yml']
   workflow_dispatch:
 permissions:
   contents: read
 concurrency: control-center-beta-images
 jobs:
+  release-gates:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Require all four successful push workflows for this exact revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for workflow in ci.yml security.yml codeql.yml quality.yml; do
+            result="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" -f head_sha="$GITHUB_SHA" -f branch=main -f event=push -F per_page=20 --jq '.workflow_runs | sort_by(.created_at) | last | [.head_sha,.status,.conclusion] | @tsv')"
+            expected="$(printf '%s\tcompleted\tsuccess' "$GITHUB_SHA")"
+            if [[ "$result" != "$expected" ]]; then
+              echo "Required workflow not successful for this exact revision: $workflow" >&2
+              exit 1
+            fi
+          done
   publish:
+    needs: release-gates
     if: github.ref == 'refs/heads/main'
     strategy:
       fail-fast: false
@@ -75,4 +94,4 @@ jobs:
           docker push "$image" | tee "$RUNNER_TEMP/push.log"
           digest="$(sed -nE 's/.*digest: (sha256:[0-9a-f]{64}).*/\1/p' "$RUNNER_TEMP/push.log")"
           test -n "$digest"
-          echo "`$image` → `$digest`" >> "$GITHUB_STEP_SUMMARY"
+          printf '`%s` → `%s`\n' "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"
