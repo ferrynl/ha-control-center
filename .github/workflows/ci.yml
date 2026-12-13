@@ -56,3 +56,16 @@ jobs:
         run: docker run --rm --network none --cap-drop ALL --entrypoint trivy cc-worker:test --version
       - if: matrix.target == 'database-worker'
         run: bash tests/database_worker_container.sh cc-worker:test
+  image-security:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan each native image, fail on high or critical findings
+        run: bash tests/scan_images.sh
