@@ -554,22 +554,26 @@ async function loadMigration(section) {
       if(!window.confirm("Prepare a local copy from the selected app? Other apps with share access may read the copy. Original data remains unchanged."))return;
       prepare.disabled=localPreview.disabled=localImport.disabled=true;localApproved=null;
       localStatus.textContent="Preparing source snapshot…";
+      let stage="Resolve installed source";
       try{
         const route=await fetch("api/migration/source/prepare",{method:"POST",headers:{"Content-Type":"application/json","X-CC-Migration":"source-prepare"},body:JSON.stringify(selection)});
-        if(!route.ok)throw Error();
+        if(!route.ok)throw Error(`HTTP ${route.status}`);
         const data=await route.json();
-        if(!/^\/api\/hassio_ingress\/[A-Za-z0-9_-]{16,128}\/api\/migration\/prepare$/.test(data.path))throw Error();
+        stage="Validate ingress route";
+        if(!/^\/api\/hassio_ingress\/[A-Za-z0-9_-]{16,128}\/api\/migration\/prepare$/.test(data.path))throw Error("Invalid route metadata");
         const header=selection.source==="bandwidth"?"X-HA-Bandwidth-Migration":"X-Security-Center-Migration";
         if(data.header!==header)throw Error();
-        const response=await fetch(data.path,{method:"POST",headers:{[header]:"1"},body:"",credentials:"same-origin",redirect:"error"});
+        stage="Request source snapshot";
+        const response=await fetch(data.path,{method:"POST",headers:{[header]:"1"},credentials:"same-origin",redirect:"error"});
         if(!response.ok)throw Error();
+        stage="Read source snapshot response";
         const prepared=await response.json();
         if(prepared.ok!==true&&prepared.status!=="prepared")throw Error();
         if(source.value!==selection.source||mode.value!==selection.mode||(selection.mode==="manual"&&slug.value.trim()!==selection.slug)||(selection.mode==="select"&&installed.value!==selection.slug)){
           localStatus.textContent="Snapshot prepared. Select the corresponding source before preview.";return;
         }
         await localOperation("local-preview");
-      }catch{localStatus.textContent="Source preparation failed. Check source version, ingress session and share permissions.";}
+      }catch(error){const detail=/^HTTP [0-9]{3}$/.test(error?.message||"")?error.message:"Unexpected response or network error";localStatus.textContent=`${selection.source}: ${stage} failed (${detail}). Check the source app log. No import performed.`;}
       finally{prepare.disabled=localPreview.disabled=false;localImport.disabled=localApproved?.kind!==source.value;}
     });
     section.append(localTable.wrapper,prepare,localPreview,localImport,localStatus);
