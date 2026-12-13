@@ -49,3 +49,22 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(len(self.store.read()["performance"]),1)
         self.store.toggle("bandwidth")
         self.assertEqual(len(self.store.read()["performance"]),1)
+
+    def test_local_preview_reuses_validated_database(self):
+        result = self.store.preview_local(io.BytesIO(self.raw), len(self.raw), "security")
+        candidate = self.store._candidate("security")
+        self.assertTrue(candidate.exists())
+        original = candidate.read_bytes()
+        from unittest.mock import patch
+        with patch("control_center.migration_store.receive_upload", side_effect=AssertionError("unexpected second copy")):
+            imported = self.store.import_local(io.BytesIO(self.raw), len(self.raw), "security", result["snapshot_sha256"])
+        self.assertEqual(imported["performance_rows"], 1)
+        self.assertEqual(self.store.path("security").read_bytes(), original)
+        self.assertFalse(candidate.exists())
+
+    def test_local_preview_rejects_changed_snapshot(self):
+        result = self.store.preview_local(io.BytesIO(self.raw), len(self.raw), "security")
+        changed = self.raw + b" "
+        with self.assertRaisesRegex(ValueError, "Snapshot changed"):
+            self.store.import_local(io.BytesIO(changed), len(changed), "security", result["snapshot_sha256"])
+        self.assertFalse(self.store.path("security").exists())

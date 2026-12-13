@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0-beta.13
+
+- Report the exact allowlisted migration validation failure in JSON and logs; redact unexpected exception text.
+- Preserve source snapshots and existing validation limits.
+- Add diagnostic regression tests.
+- Reuse the private validated preview database for local import after checking the current source hash; avoid a second full staging copy and validation pass.
+
 ## 0.2.0-beta.12
 
 - Accept strictly empty chunked requests through Home Assistant Ingress for local preview, import, rollback and restore.

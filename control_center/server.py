@@ -25,6 +25,7 @@ from .migration_upload import preview_upload
 from .migration_store import MigrationStore
 from .local_migration import open_source, availability
 from .migration_http import empty_request
+from .migration_diagnostics import migration_reason
 from .settings_migration import preview_settings
 from .settings_store import SettingsStore
 from .migration_inventory import inventory as migration_inventory, installed_sources, check_selection
@@ -183,8 +184,8 @@ class Handler(BaseHTTPRequestHandler):
                 if action=="local-import" and not re.fullmatch(r"[a-f0-9]{64}",digest):
                     raise ValueError("Preview digest required")
                 with open_source(source) as (stream, size):
-                    result = (preview_upload(stream,size,source,"/data/control-center") if action=="local-preview" else
-                              self.migration_store.import_upload(stream,size,source,digest))
+                    result = (self.migration_store.preview_local(stream,size,source) if action=="local-preview" else
+                              self.migration_store.import_local(stream,size,source,digest))
             elif action=="preview":
                 result=preview_upload(self.rfile,length,source,"/data/control-center")
             elif action=="import":
@@ -204,9 +205,16 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
         except (OSError,ValueError,sqlite3.Error,RecursionError) as error:
-            reason = "Snapshot missing" if isinstance(error,FileNotFoundError) else "Snapshot permission denied" if isinstance(error,PermissionError) else "Database validation failed" if isinstance(error,sqlite3.Error) else "Snapshot validation or staging failed"
-            print("Migration operation failed:", action, source, type(error).__name__, flush=True)
-            self.send_error(400,reason)
+            reason = migration_reason(error)
+            print("Migration operation failed:", action, source, type(error).__name__, reason, flush=True)
+            body = self.encode_json({"error": reason})
+            self.send_response(400)
+            self.send_header("Content-Type","application/json")
+            self.send_header("Cache-Control","no-store")
+            self.send_header("X-Content-Type-Options","nosniff")
+            self.send_header("Content-Length",str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
         finally:
             self.migration_lock.release()
 

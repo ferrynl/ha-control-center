@@ -534,7 +534,7 @@ async function loadMigration(section) {
       let localFailure="Local snapshot unavailable or validation failed.";
       try{
         const response=await fetch("api/migration/"+action+"/"+kind,{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":action,...(action==="local-import"?{"X-CC-Snapshot-SHA256":digest}:{})}});
-        if(!response.ok){localFailure="Local migration returned HTTP "+response.status+".";const reason=response.statusText; if(["Invalid empty migration body","Invalid migration headers","Snapshot missing","Snapshot permission denied","Database validation failed","Snapshot validation or staging failed"].includes(reason))localFailure+=" "+reason+".";throw Error();}
+        if(!response.ok){localFailure="Local migration returned HTTP "+response.status+".";const detail=await response.json().catch(()=>null); if(typeof detail?.error==="string"&&detail.error.length<=240)localFailure+=" "+detail.error;throw Error();}
         const payload=await response.json();states=payload.imports;refreshActions();
         if(action==="local-preview"&&source.value===kind&&!states[kind]?.active&&!states[kind]?.archived)localApproved={kind,digest:payload.snapshot_sha256};
         localStatus.textContent=(action==="local-preview"?"Preview passed: ":"Import completed: ")+payload.bandwidth_rows+" traffic rows, "+payload.performance_rows+" performance rows."; 
