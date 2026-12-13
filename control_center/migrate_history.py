@@ -10,7 +10,7 @@ import sqlite3
 import tempfile
 from time import monotonic
 
-MAX_SOURCE_BYTES = 256 * 1024 * 1024
+MAX_SOURCE_BYTES = 1024 * 1024 * 1024
 MAX_EXPORT_BYTES = 16 * 1024 * 1024
 MAX_TRAFFIC_ROWS = 1_000_000
 MAX_PERFORMANCE_ROWS = 1440
@@ -50,7 +50,7 @@ def traffic_rows(path):
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as source:
         source.execute("PRAGMA trusted_schema = OFF")
         source.execute("PRAGMA query_only = ON")
-        deadline = monotonic() + 30
+        deadline = monotonic() + 120
         source.set_progress_handler(lambda: monotonic() >= deadline, 1000)
         metadata = source.execute(
             "SELECT type FROM pragma_table_list WHERE schema = 'main' AND name = 'traffic'"

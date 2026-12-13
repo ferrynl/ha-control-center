@@ -22,6 +22,7 @@ from .zyxel_monitor import ZyxelMonitor
 from .active_preferences import status as preference_status
 from .migration_upload import preview_upload
 from .migration_store import MigrationStore
+from .local_migration import open_source, availability
 from .settings_migration import preview_settings
 from .settings_store import SettingsStore
 from .migration_inventory import inventory as migration_inventory
@@ -89,7 +90,13 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 self.connection.settimeout(15)
                 length=int(self.headers.get("Content-Length","0"))
-                if action=="preview":
+                if action in ("local-preview","local-import"):
+                if length != 0:
+                    raise ValueError("Unexpected body")
+                with open_source(source) as (stream, size):
+                    result = (preview_upload(stream,size,source,"/data/control-center") if action=="local-preview" else
+                              self.migration_store.import_upload(stream,size,source))
+            elif action=="preview":
                     result=preview_settings(self.rfile,length)
                 else:
                     if not 0<length<=65536:
@@ -112,7 +119,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.migration_lock.release()
             return
         parts=self.path.split("/")
-        if len(parts)!=5 or parts[:3]!=["","api","migration"] or parts[3] not in ("preview","import","rollback","restore") or parts[4] not in ("bandwidth","security"):
+        if len(parts)!=5 or parts[:3]!=["","api","migration"] or parts[3] not in ("preview","import","rollback","restore","local-preview","local-import") or parts[4] not in ("bandwidth","security"):
 
             self.send_error(404)
             return
@@ -187,7 +194,7 @@ class Handler(BaseHTTPRequestHandler):
             body = self.encode_json(self.settings_store.read())
             kind = "application/json"
         elif path == "/api/migration":
-            body = self.encode_json({**migration_inventory(), "imports":self.migration_store.status()})
+            body = self.encode_json({**migration_inventory(), "imports":self.migration_store.status(), "local_sources":availability()})
             kind = "application/json"
         elif path == "/api/imported-history":
             body = self.encode_json(self.migration_store.read() if not os.environ.get("CONTROL_CENTER_IMPORTED_HISTORY_PATH") else read_import(os.environ["CONTROL_CENTER_IMPORTED_HISTORY_PATH"]))
