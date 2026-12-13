@@ -1,0 +1,2 @@
+# Database and CVE evidence
+DatabaseHistory accepts measured database bytes, stores daily values and compares exact 1/7/30-day baselines. No measurement is inferred from app totals. A trusted per-app database collector still needs to be connected. CVE inventory reads a bounded local scanner snapshot specified by CC_CVE_SNAPSHOT; scans expire after 24 hours, failures remain unknown, and image digests are retained. The Security Center producer, running digest comparison and live scan scheduling remain open. No socket or scanner privileges are granted to the web process.

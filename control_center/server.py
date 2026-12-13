@@ -10,6 +10,8 @@ from . import VERSION
 from .bandwidth import BandwidthMonitor
 from .imported_history import read_import
 from .modules import overview
+from .database_history import DatabaseHistory
+from .cve_inventory import read as read_cves
 from .docker_storage import merge as merge_docker
 from .docker_snapshot import read_snapshot as read_docker
 from .network_bridge import NetworkMonitor
@@ -34,6 +36,7 @@ ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
 
 class Handler(BaseHTTPRequestHandler):
     migration_lock = Lock()
+    database_history = DatabaseHistory('/data/control-center/database-history.sqlite3')
     settings_store = SettingsStore('/data/control-center')
     migration_store = MigrationStore('/data/control-center')
     bandwidth = BandwidthMonitor()
@@ -172,6 +175,9 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/performance":
             body = self.encode_json(self.performance.snapshot)
             kind = "application/json"
+        elif path == "/api/security/cves":
+            body = self.encode_json(read_cves(os.environ.get("CC_CVE_SNAPSHOT")))
+            kind = "application/json"
         elif path == "/api/security":
             body = self.encode_json(runtime_security())
             kind = "application/json"
@@ -218,7 +224,11 @@ class Handler(BaseHTTPRequestHandler):
             except (OSError, sqlite3.Error):
                 self.send_error(503)
                 return
-            body = self.encode_json({"daily": daily})
+            try:
+                database = self.database_history.read(slug, datetime.now(timezone.utc).date())
+            except (OSError, sqlite3.Error):
+                database = {"daily": [], "growth": {}}
+            body = self.encode_json({"daily": daily, "database": database})
             kind = "application/json"
         elif self.path in ASSETS:
             filename, kind = ASSETS[self.path]

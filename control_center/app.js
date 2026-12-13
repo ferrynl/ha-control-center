@@ -103,7 +103,7 @@ async function loadHistory(panel, app) {
   const heading = element("h3", app.name + " storage history");
   panel.replaceChildren(heading, element("p", "Loading history…"));
   try {
-    const {daily} = await getJSON("api/storage/history/" + encodeURIComponent(app.slug));
+    const {daily,database} = await getJSON("api/storage/history/" + encodeURIComponent(app.slug));
     if (panel.firstChild !== heading) return;
     if (!daily.length) {
       panel.replaceChildren(heading, element("p", "No daily measurements yet."));
@@ -117,6 +117,9 @@ async function loadHistory(panel, app) {
     const details = element("details");
     details.append(element("summary", "Show daily measurements"), table.wrapper);
     panel.replaceChildren(heading, note, plotHistory(daily), details);
+    const dbTable=makeTable(["Period","Database growth"]);
+    for(const n of [1,7,30]){const value=database?.growth?.[n];addRow(dbTable.rows,[n+" days",value==null?"Unavailable":(value<0?"−":"+")+formatBytes(Math.abs(value))]);}
+    panel.append(element("h3","Database growth"),element("p","Database-specific evidence only; missing measurements are not estimated."),dbTable.wrapper);
   } catch {
     if (panel.firstChild === heading) {
       panel.replaceChildren(heading, element("p", "Storage history is unavailable."));
@@ -378,6 +381,11 @@ async function loadSecurity(section) {
     const table=makeTable(["Check","Result"]);
     for(const row of data.checks) addRow(table.rows,[row.key.replaceAll("_"," "),row.status]);
     section.append(table.wrapper);
+    const cves=await getJSON("api/security/cves");
+    section.append(element("h3","Central CVE inventory"),element("p",cves.scope||cves.status));
+    const scan=makeTable(["App","Scan status","Critical","High","Medium","Low"]);
+    for(const row of cves.apps)addRow(scan.rows,[row.slug,row.status,...["critical","high","medium","low"].map(k=>String(row.counts?.[k]??"—"))]);
+    section.append(scan.wrapper);
   } catch {
     section.append(element("p","Runtime security checks unavailable."));
   }
