@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Refresh local migration snapshot and import status after operations.
+- Reset reviewed settings when switching migration source; reject stale preview responses.
+
 ## 0.2.0-beta.14
 
 - Preserve HA-Bandwidth's legitimate unknown-port sentinel (-1) for destinations without a decoded transport port, including fragmented packets.

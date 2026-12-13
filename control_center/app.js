@@ -506,6 +506,7 @@ async function loadMigration(section) {
         if(!response.ok)throw Error();
         const payload=await response.json();states=payload.imports;approved=null;
         result.textContent=action+" completed. Reload the page to view updated imported history.";
+        await refreshLocalSources();
       }catch{result.textContent="Operation failed; existing imports and original apps remain unchanged.";}
       finally{button.disabled=false;refreshActions();}
     }
@@ -516,10 +517,18 @@ async function loadMigration(section) {
     section.append(file,button,commit,rollback,restore,result,element("p","Imports cover supported traffic and performance history only."));
     section.append(element("h3","Local migration (no download/upload)"),element("p","A source app must explicitly prepare a local snapshot first. Supported bandwidth tables and performance history are validated and copied. Unknown tables are excluded."));
     const localStatus=element("p");localStatus.setAttribute("role","status");
-    const localTable=makeTable(["Source","Local snapshot","Size"]);
-    for(const key of ["bandwidth","security"]){
-      const entry=data.local_sources?.[key];
-      addRow(localTable.rows,[key,entry?.status||"unavailable",formatBytes(entry?.bytes)]);
+    const localTable=makeTable(["Source","Local snapshot","Size","Imported history"]);
+    function renderLocalSources(sources){
+      localTable.rows.replaceChildren();
+      for(const key of ["bandwidth","security"]){
+        const entry=sources?.[key], state=states[key]||{};
+        addRow(localTable.rows,[key,entry?.status||"unavailable",formatBytes(entry?.bytes??null),state.active?"Imported":state.archived?"Archived":"Not imported"]);
+      }
+    }
+    renderLocalSources(data.local_sources);
+    async function refreshLocalSources(){
+      try{const current=await getJSON("api/migration");states=current.imports||{};renderLocalSources(current.local_sources);refreshActions();}
+      catch{localTable.rows.replaceChildren();for(const key of ["bandwidth","security"])addRow(localTable.rows,[key,"Status refresh failed","Unavailable","Unknown"]);}
     }
     const localPreview=element("button","Preview local snapshot");localPreview.type="button";
     const localImport=element("button","Import local snapshot");localImport.type="button";localImport.disabled=true;
@@ -536,6 +545,7 @@ async function loadMigration(section) {
         const response=await fetch("api/migration/"+action+"/"+kind,{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":action,...(action==="local-import"?{"X-CC-Snapshot-SHA256":digest}:{})}});
         if(!response.ok){localFailure="Local migration returned HTTP "+response.status+".";const detail=await response.json().catch(()=>null); if(typeof detail?.error==="string"&&detail.error.length<=240)localFailure+=" "+detail.error;throw Error();}
         const payload=await response.json();states=payload.imports;refreshActions();
+        await refreshLocalSources();
         if(action==="local-preview"&&source.value===kind&&!states[kind]?.active&&!states[kind]?.archived)localApproved={kind,digest:payload.snapshot_sha256};
         localStatus.textContent=(action==="local-preview"?"Preview passed: ":"Import completed: ")+payload.bandwidth_rows+" traffic rows, "+payload.performance_rows+" performance rows."; 
         if(payload.traffic_verified)localStatus.textContent+=" · Traffic totals verified: "+formatBytes(payload.traffic_rx_bytes)+" download / "+formatBytes(payload.traffic_tx_bytes)+" upload.";
@@ -578,6 +588,7 @@ async function loadMigration(section) {
         failure="Source app did not confirm snapshot preparation.";
         const prepared=await response.json();
         if(prepared.ok!==true&&prepared.status!=="prepared")throw Error();
+        await refreshLocalSources();
         if(source.value!==selection.source||mode.value!==selection.mode||(selection.mode==="manual"&&slug.value.trim()!==selection.slug)||(selection.mode==="select"&&installed.value!==selection.slug)){
           localStatus.textContent="Snapshot prepared. Select the corresponding source before preview.";return;
         }
@@ -589,6 +600,7 @@ async function loadMigration(section) {
     const settingsFile=element("input");settingsFile.type="file";settingsFile.accept=".json";settingsFile.setAttribute("aria-label","Legacy settings JSON");
     const settingsButton=element("button","Preview settings");settingsButton.type="button";
     let reviewedSettings=null;
+    source.addEventListener("change",()=>{reviewedSettings=null;saveSettings.disabled=true;settingsResult.replaceChildren();});
     const saveSettings=element("button","Save reviewed preferences");saveSettings.type="button";saveSettings.disabled=true;
     const settingsResult=element("div");settingsResult.setAttribute("aria-live","polite");
     section.append(element("h3","Settings migration preview"),element("p","Only supported non-secret preferences are shown. Credentials and endpoints must be configured locally. Nothing is applied."),settingsFile,settingsButton,saveSettings,settingsResult);
@@ -596,10 +608,12 @@ async function loadMigration(section) {
     section.append(localSettings);
     localSettings.addEventListener("click",async()=>{
       reviewedSettings=null;saveSettings.disabled=true;localSettings.disabled=true;
+      const selectedSource=source.value;
       try{
         const response=await fetch("api/migration/settings/local-preview",{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":"settings-local-preview"},body:source.value});
         if(!response.ok)throw Error();
         const data=await response.json(),table=makeTable(["Preference","Value"]);
+        if(source.value!==selectedSource)return;
         reviewedSettings=Object.keys(data.settings).length?data.settings:null;
         saveSettings.disabled=!reviewedSettings;
         for(const [key,value] of Object.entries(data.settings))addRow(table.rows,[key,String(value)]);
@@ -623,6 +637,7 @@ async function loadMigration(section) {
       const selected=settingsFile.files[0];
       if(!selected||!selected.size||selected.size>65536){settingsResult.textContent="Select a JSON file up to 64 KiB.";return;}
       reviewedSettings=null;saveSettings.disabled=true;settingsButton.disabled=true;
+      const selectedSource=source.value;
       try{
         const response=await fetch("api/migration/settings/preview",{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":"settings-preview"},body:selected});
         if(!response.ok)throw Error();
