@@ -527,14 +527,15 @@ async function loadMigration(section) {
     source.addEventListener("change",()=>{localApproved=null;localImport.disabled=true;});
     async function localOperation(action){
       const kind=source.value;
-      if(action==="local-import"&&(localApproved!==kind||!window.confirm("Import the current local snapshot? Source apps remain unchanged.")))return;
+      if(action==="local-import"&&(localApproved?.kind!==kind||!window.confirm("Import the current local snapshot? Source apps remain unchanged.")))return;
+      const digest=localApproved?.digest;
       localApproved=null;localPreview.disabled=localImport.disabled=true;
       localStatus.textContent="Validating local snapshot…";
       try{
-        const response=await fetch("api/migration/"+action+"/"+kind,{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":action},body:new Blob([])});
+        const response=await fetch("api/migration/"+action+"/"+kind,{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":action,...(action==="local-import"?{"X-CC-Snapshot-SHA256":digest}:{})},body:new Blob([])});
         if(!response.ok)throw Error();
         const payload=await response.json();states=payload.imports;refreshActions();
-        if(action==="local-preview"&&source.value===kind&&!states[kind]?.active&&!states[kind]?.archived)localApproved=kind;
+        if(action==="local-preview"&&source.value===kind&&!states[kind]?.active&&!states[kind]?.archived)localApproved={kind,digest:payload.snapshot_sha256};
         localStatus.textContent=(action==="local-preview"?"Preview passed: ":"Import completed: ")+payload.bandwidth_rows+" traffic rows, "+payload.performance_rows+" performance rows."; 
         if(payload.traffic_verified)localStatus.textContent+=" · Traffic totals verified: "+formatBytes(payload.traffic_rx_bytes)+" download / "+formatBytes(payload.traffic_tx_bytes)+" upload.";
         localStatus.textContent+=" Source: "+formatBytes(payload.source_bytes)+" · imported: "+formatBytes(payload.imported_bytes)+". "+payload.scope;
@@ -543,7 +544,7 @@ async function loadMigration(section) {
         for(const [name,report] of Object.entries(payload.extra||{}))localStatus.textContent+=" · "+name+": "+report.rows+" verified rows.";
         for(const [name,report] of Object.entries(payload.health||{}))localStatus.textContent+=" · "+name+": "+report.rows+" verified rows, "+formatBytes(report.raw_payload_bytes)+" → "+formatBytes(report.stored_payload_bytes)+" payload.";
       }catch{localStatus.textContent="Local snapshot unavailable or validation failed. Original data was not modified.";}
-      finally{localPreview.disabled=false;localImport.disabled=localApproved!==source.value;}
+      finally{localPreview.disabled=false;localImport.disabled=localApproved?.kind!==source.value;}
     }
     localPreview.addEventListener("click",()=>localOperation("local-preview"));
     localImport.addEventListener("click",()=>localOperation("local-import"));
