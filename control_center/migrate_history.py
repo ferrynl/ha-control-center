@@ -150,14 +150,22 @@ def migrate(output, bandwidth=None, security=None):
     return summary
 
 
+def preview(directory, bandwidth=None, security=None):
+    """Run the same validation and integrity checks in a disposable directory."""
+    with tempfile.TemporaryDirectory(prefix=".migration-preview-", dir=directory) as work:
+        return migrate(Path(work) / "preview.sqlite3", bandwidth=bandwidth, security=security)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bandwidth", type=Path, help="Standalone HA Bandwidth SQLite backup")
     parser.add_argument("--security", type=Path, help="Security Center Pro schema 3 diagnostics export")
     parser.add_argument("--output", required=True, type=Path, help="New history database in an existing directory")
+    parser.add_argument("--dry-run", action="store_true", help="Validate and count supported records without publishing a database")
     args = parser.parse_args()
     try:
-        summary = migrate(args.output, bandwidth=args.bandwidth, security=args.security)
+        summary = (preview(args.output.parent, args.bandwidth, args.security) if args.dry_run else
+                   migrate(args.output, bandwidth=args.bandwidth, security=args.security))
     except (OSError, ValueError, sqlite3.Error, RecursionError) as error:
         parser.exit(1, f"History import failed: {error}\n")
     print(json.dumps(summary, sort_keys=True))

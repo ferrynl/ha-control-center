@@ -14,3 +14,11 @@ The command creates a new SQLite database with schema version 1 and prints its r
 The migrator checks free space, validates the supported schemas and measurement fields, and checks SQLite integrity. A validation or write failure leaves the destination uncreated. The destination directory must already exist. On Linux it must support hard links for atomic publication. To retry after a successful import, use a new destination filename.
 
 To review the import in Control Center, set `CONTROL_CENTER_IMPORTED_HISTORY_PATH` to the new database and start the server. The Bandwidth and Performance modules show up to 48 of the most recent records each. Remove the environment setting to hide the imported history again. Settings, additional history, and live HAOS migration remain separate integration work.
+
+## Preflight without publishing an import
+
+Add `--dry-run` to the command above. This executes the same schema, free-space and integrity checks in a disposable database, reports the supported row counts, then removes the temporary database. The source files and existing destination are untouched. This is a developer CLI, not yet an HAOS migration wizard.
+
+## Migration completeness and cutover (issue #6)
+
+Keep both source apps installed and create verified HA backups before cutover. Inventory source versions, tables, history ranges and settings. Explicitly account for traffic, device/group metadata, Wi-Fi/router/DNS health, alerts, storage and SMART history, security reports and non-secret settings. Credentials must be transferred only through an explicit local secure configuration flow, never a diagnostics export. Unsupported fields must be listed rather than silently discarded. Compare counts and time ranges, validate destination restart and rollback, and only then stop duplicate collectors or publishers. Never delete source backups or apps automatically.
