@@ -564,8 +564,16 @@ async function loadMigration(section) {
         const header=selection.source==="bandwidth"?"X-HA-Bandwidth-Migration":"X-Security-Center-Migration";
         if(data.header!==header)throw Error();
         failure="Source ingress request failed. Open the source app in Home Assistant and retry.";
-        const response=await fetch(data.path,{method:"POST",headers:{[header]:"1"},body:"",credentials:"same-origin",redirect:"error"});
-        if(!response.ok){failure="Source preparation returned HTTP "+response.status+". "+(response.status===404?"Check source app version.":response.status===401||response.status===403?"Open the source app to establish its ingress session.":"Check source app logs and shared storage permissions.");throw Error();}
+        const response=await fetch(data.path,{method:"POST",headers:{[header]:"1"},credentials:"same-origin",redirect:"error"});
+        if(!response.ok){
+          failure="Source preparation returned HTTP "+response.status+". "+(response.status===404?"Check source app version.":response.status===401||response.status===403?"Open the source app to establish its ingress session.":"Check source app logs and shared storage permissions.");
+          if((response.headers.get("content-type")||"").includes("application/json")){
+            const detail=await response.json().catch(()=>null);
+            const known={"Unexpected body":"Source rejected HTTP body framing.","Invalid migration request":"Source rejected migration request framing or header.","Lokale overdracht mislukt.":"Bandwidth snapshot creation failed.","Local migration handoff unavailable":"Security snapshot creation failed."};
+            if(typeof detail?.error==="string"&&Object.hasOwn(known,detail.error))failure+=" "+known[detail.error];
+          }
+          throw Error();
+        }
         failure="Source app did not confirm snapshot preparation.";
         const prepared=await response.json();
         if(prepared.ok!==true&&prepared.status!=="prepared")throw Error();
