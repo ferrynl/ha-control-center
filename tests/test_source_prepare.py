@@ -18,3 +18,10 @@ class SourcePrepareTests(unittest.TestCase):
                 return result
             with self.assertRaises(ValueError):
                 prepare_route("bandwidth","auto","",self.checker,fetch)
+
+    def test_ingress_without_trailing_slash(self):
+        def fetch(path,token):
+            result=self.fetch(path,token)
+            result["data"]["ingress_url"]=result["data"]["ingress_url"].rstrip("/")
+            return result
+        self.assertEqual(prepare_route("bandwidth","auto","",self.checker,fetch)["path"],"/api/hassio_ingress/abcdefghijklmnop/api/migration/prepare")

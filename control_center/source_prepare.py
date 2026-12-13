@@ -17,6 +17,6 @@ def prepare_route(source,mode,slug,checker=check_selection,fetch=get_json):
     if not isinstance(info,dict) or info.get("slug")!=actual or info.get("state")!="started" or info.get("ingress") is not True:
         raise ValueError("Source ingress unavailable")
     path=info.get("ingress_url")
-    if not isinstance(path,str) or not re.fullmatch(r"/api/hassio_ingress/[A-Za-z0-9_-]{16,128}/",path):
+    if not isinstance(path,str) or not re.fullmatch(r"/api/hassio_ingress/[A-Za-z0-9_-]{16,128}/?",path):
         raise ValueError("Unsupported ingress path")
-    return {"slug":actual,"path":path+"api/migration/prepare","header":HEADERS[source]}
+    return {"slug":actual,"path":path.rstrip("/")+"/api/migration/prepare","header":HEADERS[source]}
