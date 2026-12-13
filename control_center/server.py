@@ -1,5 +1,6 @@
 """Administrator ingress-only development shell."""
 import json
+import re
 import os
 import sqlite3
 from datetime import datetime, timezone
@@ -165,9 +166,12 @@ class Handler(BaseHTTPRequestHandler):
             if action in ("local-preview","local-import"):
                 if length != 0:
                     raise ValueError("Unexpected body")
+                digest=self.headers.get("X-CC-Snapshot-SHA256", "")
+                if action=="local-import" and not re.fullmatch(r"[a-f0-9]{64}",digest):
+                    raise ValueError("Preview digest required")
                 with open_source(source) as (stream, size):
                     result = (preview_upload(stream,size,source,"/data/control-center") if action=="local-preview" else
-                              self.migration_store.import_upload(stream,size,source))
+                              self.migration_store.import_upload(stream,size,source,digest))
             elif action=="preview":
                 result=preview_upload(self.rfile,length,source,"/data/control-center")
             elif action=="import":
