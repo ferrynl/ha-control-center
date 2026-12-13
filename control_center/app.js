@@ -317,6 +317,18 @@ async function loadImport(target) {
   }
 }
 
+async function loadSecurity(section) {
+  try {
+    const data=await getJSON("api/security");
+    section.append(element("p",data.scope));
+    const table=makeTable(["Check","Result"]);
+    for(const row of data.checks) addRow(table.rows,[row.key.replaceAll("_"," "),row.status]);
+    section.append(table.wrapper);
+  } catch {
+    section.append(element("p","Runtime security checks unavailable."));
+  }
+}
+
 async function load() {
   const target = document.getElementById("modules");
   const nav = document.getElementById("navigation");
@@ -333,6 +345,7 @@ async function load() {
       const link = element("a", module.label);
       link.href = "#" + section.id;
       nav.append(link);
+      if (module.key === "security") loadSecurity(section);
       if (module.key === "bandwidth") loadBandwidth(section);
       if (module.key === "backups") loadBackups(section);
       if (module.key === "storage") {

@@ -10,6 +10,7 @@ from . import VERSION
 from .bandwidth import BandwidthMonitor
 from .imported_history import read_import
 from .modules import overview
+from .runtime_security import collect as runtime_security
 from .smart_snapshot import read_snapshot
 from .storage_history import StorageHistory
 from .storage_inventory import valid_slug
@@ -36,9 +37,14 @@ class Handler(BaseHTTPRequestHandler):
                     module["status"] = self.storage.snapshot["status"]
                 elif module["key"] == "bandwidth":
                     module["status"] = self.bandwidth.snapshot["status"]
+                elif module["key"] == "security":
+                    module["status"] = "partial"
                 elif module["key"] == "backups":
                     module["status"] = self.storage.backups["status"]
             body = self.encode_json({"version": VERSION, "modules": modules})
+            kind = "application/json"
+        elif path == "/api/security":
+            body = self.encode_json(runtime_security())
             kind = "application/json"
         elif path == "/api/imported-history":
             body = self.encode_json(read_import(os.environ.get("CONTROL_CENTER_IMPORTED_HISTORY_PATH") or None))
