@@ -16,7 +16,7 @@ chmod 755 "$work"
 mkdir -m 755 "$work/data" "$work/bad"
 sudo chown root:root "$work/data" "$work/bad"
 # Reject a symlink rather than following it or changing its target.
-ln -s /tmp "$work/bad/control-center"
+sudo ln -s /tmp "$work/bad/control-center"
 if docker run --rm --user 0:0 --network none --cap-drop ALL --cap-add CHOWN --cap-add SETUID --cap-add SETGID --security-opt no-new-privileges \
   --mount "type=bind,src=$work/bad,dst=/data" "$image" > "$work/bad.log" 2>&1; then
   exit 1
