@@ -3,13 +3,14 @@ import json
 import os
 import sqlite3
 from datetime import datetime, timezone
-from threading import Event, Thread
+from threading import Event, Thread, Lock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from . import VERSION
 from .bandwidth import BandwidthMonitor
 from .imported_history import read_import
 from .modules import overview
+from .migration_upload import preview_upload
 from .migration_inventory import inventory as migration_inventory
 from .performance import PerformanceMonitor
 from .runtime_security import collect as runtime_security
@@ -22,11 +23,42 @@ ROOT = Path(__file__).parent
 ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
 
 class Handler(BaseHTTPRequestHandler):
+    migration_lock = Lock()
     bandwidth = BandwidthMonitor()
     performance = PerformanceMonitor()
     storage = StorageMonitor(StorageHistory(os.environ.get(
         "CONTROL_CENTER_HISTORY_PATH", "/data/storage-history.sqlite3"
     )))
+
+    def do_POST(self):
+        if self.client_address[0] != "172.30.32.2":
+            self.send_error(403)
+            return
+        if self.path not in ("/api/migration/preview/bandwidth", "/api/migration/preview/security"):
+            self.send_error(404)
+            return
+        if self.headers.get("X-CC-Migration") != "preview" or self.headers.get("Content-Type") != "application/octet-stream" or self.headers.get("Transfer-Encoding"):
+            self.send_error(400)
+            return
+        if not self.migration_lock.acquire(blocking=False):
+            self.send_error(409)
+            return
+        try:
+            self.connection.settimeout(15)
+            length=int(self.headers.get("Content-Length","0"))
+            result=preview_upload(self.rfile,length,self.path.rsplit("/",1)[1],"/data/control-center")
+            body=self.encode_json(result)
+            self.send_response(200)
+            self.send_header("Content-Type","application/json")
+            self.send_header("Cache-Control","no-store")
+            self.send_header("X-Content-Type-Options","nosniff")
+            self.send_header("Content-Length",str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (OSError,ValueError,sqlite3.Error,RecursionError):
+            self.send_error(400,"Migration preview failed; check source format and available space")
+        finally:
+            self.migration_lock.release()
 
     def do_GET(self):
         if self.client_address[0] != "172.30.32.2":

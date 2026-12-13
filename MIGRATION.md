@@ -22,3 +22,7 @@ Add `--dry-run` to the command above. This executes the same schema, free-space 
 ## Migration completeness and cutover (issue #6)
 
 Keep both source apps installed and create verified HA backups before cutover. Inventory source versions, tables, history ranges and settings. Explicitly account for traffic, device/group metadata, Wi-Fi/router/DNS health, alerts, storage and SMART history, security reports and non-secret settings. Credentials must be transferred only through an explicit local secure configuration flow, never a diagnostics export. Unsupported fields must be listed rather than silently discarded. Compare counts and time ranges, validate destination restart and rollback, and only then stop duplicate collectors or publishers. Never delete source backups or apps automatically.
+
+## Dashboard preview
+
+Settings · Migration accepts one offline HA Bandwidth SQLite backup (up to 256 MiB) or Security Center schema 3 JSON export (up to 16 MiB). The administrator selects a source and file and presses Run migration preview. The server validates a temporary copy and reports supported row counts; temporary files are removed. No live history is replaced. Final import, backup verification and full settings transfer remain separate work.

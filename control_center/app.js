@@ -389,7 +389,29 @@ async function loadMigration(section) {
     section.append(element("p",data.scope));
     const table=makeTable(["Source app","Detection","Version"]);
     for(const row of data.sources) addRow(table.rows,[row.source==="bandwidth"?"HA Bandwidth":"Security Center Pro (test)",row.status.replaceAll("_"," "),row.version||"Unknown"]);
-    section.append(table.wrapper,element("p","No changes are made to the original apps. Migration execution is not yet available in this interface."));
+    section.append(table.wrapper,element("p","Preview one exported backup at a time. No changes are made to the original apps."));
+    const source=element("select");
+    source.setAttribute("aria-label","Migration source");
+    for(const [key,label] of [["bandwidth","HA Bandwidth SQLite backup"],["security","Security Center diagnostics JSON"]]){
+      const option=element("option",label);option.value=key;source.append(option);
+    }
+    const file=element("input");file.type="file";file.setAttribute("aria-label","Backup file");
+    const button=element("button","Run migration preview");button.type="button";
+    const result=element("p");result.setAttribute("role","status");
+    button.addEventListener("click",async()=>{
+      if(!file.files.length){result.textContent="Select a backup first.";return;}
+      const selected=file.files[0], kind=source.value, max=kind==="bandwidth"?256*1024*1024:16*1024*1024;
+      if(!selected.size||selected.size>max){result.textContent="File exceeds the supported size limit.";return;}
+      button.disabled=true;result.textContent="Validating backup…";
+      try{
+        const response=await fetch("api/migration/preview/"+kind,{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":"preview"},body:selected});
+        if(!response.ok)throw Error();
+        const data=await response.json();
+        result.textContent="Preview passed: "+data.bandwidth_rows+" traffic rows, "+data.performance_rows+" performance rows. Nothing imported.";
+      }catch{result.textContent="Preview failed. Check backup format and available space.";}
+      finally{button.disabled=false;}
+    });
+    section.append(source,file,button,result,element("p","Final import and settings transfer are not yet available in this interface."));
   } catch {
     section.append(element("p","Source detection unavailable."));
   }
