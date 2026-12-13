@@ -27,8 +27,24 @@ jobs:
             aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
             fs --cache-dir /reports/trivy-cache --scanners secret,misconfig --severity HIGH,CRITICAL \
             --format sarif --output /reports/source-security.sarif --exit-code 1 /src
+      - name: Verify and summarize report
+        if: always()
+        id: report
+        run: |
+          test -s "$RUNNER_TEMP/source-security.sarif"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          report = json.loads((Path(os.environ["RUNNER_TEMP"]) / "source-security.sarif").read_text())
+          for run in report["runs"]:
+              for result in run.get("results", []):
+                  for location in result.get("locations", []):
+                      physical = location.get("physicalLocation", {})
+                      print(result.get("ruleId"), physical.get("artifactLocation", {}).get("uri"), physical.get("region", {}).get("startLine"))
+          PY
+          echo "exists=true" >> "$GITHUB_OUTPUT"
       - name: Upload findings to GitHub Security
-        if: always() && hashFiles(format('{0}/source-security.sarif', runner.temp)) != ''
+        if: always() && steps.report.outputs.exists == 'true'
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3
         with:
           sarif_file: ${{ runner.temp }}/source-security.sarif
