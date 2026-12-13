@@ -44,7 +44,8 @@ assert rows["non_root"] == rows["effective_capabilities"] == rows["no_new_privil
 PY
 
 }
-verifytest "$(sudo stat -c '%u:%g:%a' "$work/data/control-center")" = 10001:10001:700
+verify
+test "$(sudo stat -c '%u:%g:%a' "$work/data/control-center")" = 10001:10001:700
 test "$(sudo stat -c '%u:%g:%a' "$work/data")" = 0:0:755
 docker restart "$app"
 verify
