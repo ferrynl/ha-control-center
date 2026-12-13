@@ -182,7 +182,7 @@ def health_history(db, hours):
 
 class VerifiedRequestOptions(dict):
     def __setitem__(self, key, value):
-        # nr7101 sets verify=False before its first request. Retain the app's setting.
+        # nr7101 sets verify=False before its first request. Always retain certificate verification.
         if key != "verify":
             super().__setitem__(key, value)
 
@@ -228,14 +228,13 @@ class DirectZyxel:
         password = self.settings.get("zyxel_password", "")
         if not username or not password:
             raise ValueError("Vul zyxel_username en zyxel_password in bij de app-configuratie.")
-        verify = not self.settings.get("zyxel_allow_unverified_tls", False)
         for attempt in range(2):
             try:
                 if self.router is None:
                     self.login_status = None
                     self.login_result = ""
                     options = VerifiedRequestOptions(
-                        verify=verify, timeout=5, allow_redirects=False,
+                        verify=True, timeout=5, allow_redirects=False,
                         hooks={"response": self.observe_login},
                     )
                     self.router = nr7101.NR7101(address.rstrip("/"), username, password, options)

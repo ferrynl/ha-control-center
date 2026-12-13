@@ -12,7 +12,7 @@ def config():
     if url.scheme!="https" or url.username is not None or url.path not in ("","/") or url.query or url.fragment:raise ValueError()
     ip=ipaddress.ip_address(url.hostname)
     if not isinstance(ip,ipaddress.IPv4Address) or not any(ip in ipaddress.ip_network(n) for n in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")):raise ValueError()
-    return {"upstream_modem_ip":address,"zyxel_username":os.environ.get("CC_ZYXEL_USERNAME",""),"zyxel_password":os.environ.get("CC_ZYXEL_PASSWORD",""),"zyxel_allow_unverified_tls":False}
+    return {"upstream_modem_ip":address,"zyxel_username":os.environ.get("CC_ZYXEL_USERNAME",""),"zyxel_password":os.environ.get("CC_ZYXEL_PASSWORD","")}
 def sample(client):
     try:
         rows=client.readings(diagnostics=True)
