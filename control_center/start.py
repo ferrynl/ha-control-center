@@ -19,10 +19,12 @@ def prepare_history_directory():
         child = os.open(HISTORY_DIRECTORY, flags, dir_fd=parent)
         try:
             metadata = os.fstat(child)
-            if metadata.st_uid == 0:
+            if os.getuid() == 0 and metadata.st_uid == 0 and metadata.st_gid == 0:
+                # Only this directory, never recursively change ownership.
                 os.fchmod(child, 0o700)
                 os.fchown(child, UID, GID)
-            elif (metadata.st_uid, metadata.st_gid, stat.S_IMODE(metadata.st_mode)) != (UID, GID, 0o700):
+                metadata = os.fstat(child)
+            if (metadata.st_uid, metadata.st_gid, stat.S_IMODE(metadata.st_mode)) != (UID, GID, 0o700):
                 raise PermissionError("Unexpected Control Center history directory ownership or permissions")
         finally:
             os.close(child)
@@ -31,10 +33,17 @@ def prepare_history_directory():
 
 
 def main():
-    if os.getuid() != UID or os.getgid() != GID:
-        raise SystemExit("Unexpected Control Center service identity")
-
-    prepare_history_directory()
+    try:
+        if os.getuid() == 0:
+            prepare_history_directory()
+            os.setgroups([])
+            os.setgid(GID)
+            os.setuid(UID)
+        if (os.getuid(), os.getgid()) != (UID, GID) or (os.geteuid(), os.getegid()) != (UID, GID):
+            raise PermissionError("Unexpected Control Center service identity")
+        prepare_history_directory()
+    except OSError as error:
+        raise SystemExit("Cannot initialize private history storage: provision /data/control-center as UID/GID 10001 with mode 0700. Check ownership and permissions; service will not run as root.") from error
     libc = ctypes.CDLL(None, use_errno=True)
     if libc.prctl(38, 1, 0, 0, 0) != 0:
         errno = ctypes.get_errno()

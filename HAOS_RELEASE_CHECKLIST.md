@@ -10,3 +10,9 @@
 - Publish immutable tested images and update HA-apps only after release gates pass.
 
 Worker build checks do not prove host permissions, scanner database availability or actual HAOS integration.
+
+## Installation acceptance
+The current non-root image requires a preprovisioned private directory owned by UID/GID 10001 (0700). A fresh root-owned HAOS-style bind mount is explicitly tested to fail closed, not treated as an install success. Native tests also exercise both legacy import formats, stopped-container backup/archive and restoration, and rollback visibility. These synthetic tests do not validate Supervisor's real backup/restore or device access. Automatic HAOS provisioning is still a release blocker; do not publish this image as a plug-and-play update until solved.
+
+## Scoped bootstrap candidate
+The default image remains non-root. A runtime explicitly started with UID 0 and CHOWN, SETUID, SETGID can provision only its private history directory using no-follow directory descriptors. It then drops groups and UID/GID, verifies identity and enables no-new-privileges before serving ingress. Native acceptance tests exercise fresh root-owned storage and reject symlinks. No Trivy exemption is added. Supervisor support for selecting this startup identity is not yet demonstrated; packaging and real HAOS installation remain blockers.
