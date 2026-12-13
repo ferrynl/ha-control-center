@@ -24,3 +24,6 @@ Restart fix: inspect existing private directory metadata without DAC_OVERRIDE wh
 
 ## Final release gate
 Publication is explicitly dispatched on main only after all four push workflows (foundation, source security, CodeQL, quality) have succeeded on the exact revision. The source-security DS-0002 finding is still reported and blocks release. Native acceptance additionally launches the wrapper with Docker default capabilities, verifies the application process's UID/GID, effective/permitted/ambient/inheritable capabilities and no-new-privileges through procfs. This is a Docker approximation, not a real Supervisor integration test. Supervisor's root-owned private mount cannot be initialized by the generic nonroot image without external provisioning. Do not mask the static finding or publish an image that cannot initialize on a fresh install.
+
+## Explicit owner approval (13 December 2026)
+CC-SEC-001 is approved for the exact HAOS wrapper only; see SECURITY_EXCEPTIONS.md. This supersedes the earlier pending policy decision. Full raw findings remain visible in SARIF, all other high/critical findings block publication, and actual native privilege-drop tests remain required. Real HAOS acceptance and catalog update remain pending.

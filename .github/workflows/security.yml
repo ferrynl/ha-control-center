@@ -26,7 +26,7 @@ jobs:
             --env HOME=/reports \
             aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
             fs --cache-dir /reports/trivy-cache --scanners secret,misconfig --severity HIGH,CRITICAL \
-            --format sarif --output /reports/source-security.sarif --exit-code 1 /src
+            --format sarif --output /reports/source-security.sarif --exit-code 0 /src
       - name: Verify and summarize report
         if: always()
         id: report
@@ -43,6 +43,8 @@ jobs:
                       print(result.get("ruleId"), physical.get("artifactLocation", {}).get("uri"), physical.get("region", {}).get("startLine"))
           PY
           echo "exists=true" >> "$GITHUB_OUTPUT"
+      - name: Enforce source findings policy (CC-SEC-001 only)
+        run: python3 -m control_center.security_gate "$RUNNER_TEMP/source-security.sarif"
       - name: Upload findings to GitHub Security
         if: always() && steps.report.outputs.exists == 'true'
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3
