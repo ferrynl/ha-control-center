@@ -317,6 +317,26 @@ async function loadImport(target) {
   }
 }
 
+async function loadPerformance(section) {
+  try {
+    const data=await getJSON("api/performance");
+    if(data.status==="unavailable"){
+      section.append(element("p","Live performance measurements unavailable."));
+      return;
+    }
+    section.append(element("p",data.scope));
+    const table=makeTable(["Resource","Used","Total","Utilization"]);
+    addRow(table.rows,["CPU","Not applicable","Not applicable",formatPercent(data.cpu)]);
+    for(const [label,key] of [["RAM","ram"],["Swap","swap"]]){
+      const row=data[key];
+      addRow(table.rows,[label,formatBytes(row.used_bytes),formatBytes(row.total_bytes),formatPercent(row.percent)]);
+    }
+    section.append(table.wrapper);
+  } catch {
+    section.append(element("p","Live performance measurements unavailable."));
+  }
+}
+
 async function loadSecurity(section) {
   try {
     const data=await getJSON("api/security");
@@ -345,6 +365,7 @@ async function load() {
       const link = element("a", module.label);
       link.href = "#" + section.id;
       nav.append(link);
+      if (module.key === "performance") loadPerformance(section);
       if (module.key === "security") loadSecurity(section);
       if (module.key === "bandwidth") loadBandwidth(section);
       if (module.key === "backups") loadBackups(section);

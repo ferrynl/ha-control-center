@@ -10,6 +10,7 @@ from . import VERSION
 from .bandwidth import BandwidthMonitor
 from .imported_history import read_import
 from .modules import overview
+from .performance import PerformanceMonitor
 from .runtime_security import collect as runtime_security
 from .smart_snapshot import read_snapshot
 from .storage_history import StorageHistory
@@ -21,6 +22,7 @@ ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
 
 class Handler(BaseHTTPRequestHandler):
     bandwidth = BandwidthMonitor()
+    performance = PerformanceMonitor()
     storage = StorageMonitor(StorageHistory(os.environ.get(
         "CONTROL_CENTER_HISTORY_PATH", "/data/storage-history.sqlite3"
     )))
@@ -37,11 +39,16 @@ class Handler(BaseHTTPRequestHandler):
                     module["status"] = self.storage.snapshot["status"]
                 elif module["key"] == "bandwidth":
                     module["status"] = self.bandwidth.snapshot["status"]
+                elif module["key"] == "performance":
+                    module["status"] = self.performance.snapshot["status"]
                 elif module["key"] == "security":
                     module["status"] = "partial"
                 elif module["key"] == "backups":
                     module["status"] = self.storage.backups["status"]
             body = self.encode_json({"version": VERSION, "modules": modules})
+            kind = "application/json"
+        elif path == "/api/performance":
+            body = self.encode_json(self.performance.snapshot)
             kind = "application/json"
         elif path == "/api/security":
             body = self.encode_json(runtime_security())
@@ -97,7 +104,7 @@ if __name__ == "__main__":
     stop = Event()
     collectors = [
         Thread(target=monitor.run, args=(stop,), daemon=True)
-        for monitor in (Handler.storage, Handler.bandwidth)
+        for monitor in (Handler.storage, Handler.bandwidth, Handler.performance)
     ]
     with ThreadingHTTPServer(("0.0.0.0", 8099), Handler) as server:
         for collector in collectors:
