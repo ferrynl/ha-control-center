@@ -31,14 +31,10 @@ def prepare_history_directory():
 
 
 def main():
-    if os.getuid() == 0:
-        prepare_history_directory()
-        os.setgroups([])
-        os.setgid(GID)
-        os.setuid(UID)
     if os.getuid() != UID or os.getgid() != GID:
         raise SystemExit("Unexpected Control Center service identity")
 
+    prepare_history_directory()
     libc = ctypes.CDLL(None, use_errno=True)
     if libc.prctl(38, 1, 0, 0, 0) != 0:
         errno = ctypes.get_errno()

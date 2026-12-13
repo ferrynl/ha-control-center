@@ -16,12 +16,12 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir -m 755 "$work/data"
-sudo chown root:root "$work/data"
+sudo install -d -m 700 -o 10001 -g 10001 "$work/data/control-center"
 chmod 755 "$work"
 docker network create --internal --subnet 172.30.32.0/24 "$network"
 docker run -d --init --name "$app" --network "$network" --ip 172.30.32.3 \
   --mount "type=bind,source=$work/data,target=/data" --read-only \
-  --cap-drop ALL --cap-add CHOWN --cap-add SETUID --cap-add SETGID --cap-add DAC_OVERRIDE \
+  --cap-drop ALL \
   --security-opt no-new-privileges "$image"
 
 verify() {
