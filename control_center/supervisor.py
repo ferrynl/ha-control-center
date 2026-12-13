@@ -5,7 +5,7 @@ import os
 
 def read(path, token=None):
     token = os.environ.get("SUPERVISOR_TOKEN", "") if token is None else token
-    if not token or path not in ("/addons", "/host/disks/default/usage?max_depth=2", "/host/info"):
+    if not token or path not in ("/addons", "/host/disks/default/usage?max_depth=2", "/host/info", "/backups"):
         return None
     conn = http.client.HTTPConnection("supervisor", timeout=3)
     try:
