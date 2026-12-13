@@ -13,9 +13,11 @@ NAMES = {"bandwidth":"bandwidth.sqlite3","security":"security.json","bandwidth-s
 SOURCE_LIMITS = {**LIMITS,"bandwidth-settings":65536,"security-settings":65536}
 
 @contextmanager
-def open_source(source, root=ROOT):
+def open_source(source, root=None):
     if source not in NAMES:
         raise ValueError("Unsupported source")
+    if root is None:
+        root = "/share/control-center-security" if source.startswith("security") else ROOT
     directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         fd = os.open(NAMES[source], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
@@ -27,7 +29,7 @@ def open_source(source, root=ROOT):
     finally:
         os.close(directory)
 
-def availability(root=ROOT):
+def availability(root=None):
     result = {}
     for source in NAMES:
         try:
