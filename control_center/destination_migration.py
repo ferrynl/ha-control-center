@@ -33,7 +33,7 @@ def copy_destinations(path,target):
                     raise ValueError("Invalid destination text")
                 if len(day)!=10 or date.fromisoformat(day).isoformat()!=day:
                     raise ValueError("Invalid destination day")
-                if any(type(v) is not int or v<0 for v in (protocol,port,rx,tx)) or protocol>255 or port>65535:
+                if any(type(v) is not int for v in (protocol,port,rx,tx)) or not 0<=protocol<=255 or not -1<=port<=65535 or rx<0 or tx<0:
                     raise ValueError("Invalid destination counters")
                 expected[0]+=1
                 expected[1]+=rx
