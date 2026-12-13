@@ -1,0 +1,5 @@
+ARG WEB_IMAGE=control-center:web
+FROM ${WEB_IMAGE}
+# Supervisor owns the initial /data mount; only the bounded bootstrap runs as UID 0.
+USER 0:0
+CMD ["python", "-m", "control_center.start"]

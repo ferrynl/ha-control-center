@@ -34,7 +34,7 @@ jobs:
       PLATFORM: ${{ matrix.platform }}
       SCANNER_URL: ${{ matrix.scanner }}
       SCANNER_SHA: ${{ matrix.scanner_sha }}
-      VERSION: 0.2.0-beta.6
+      VERSION: 0.2.0-beta.6.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,9 +44,12 @@ jobs:
           set -euo pipefail
           test "$(python3 -c 'from control_center import VERSION; print(VERSION)')" = "$VERSION"
           docker build --pull --build-arg "CC_VERSION=$VERSION" --build-arg "CC_HASS_ARCH=$ARCH" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t control-center:beta .
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t control-center:web .
+          docker build --pull=false -f Dockerfile.haos -t control-center:beta .
           test "$(docker image inspect --format '{{.Architecture}}' control-center:beta)" = "$PLATFORM"
-          bash tests/container_acceptance.sh control-center:beta
+          bash tests/container_acceptance.sh control-center:web
+          bash tests/installation_migration_acceptance.sh control-center:web
+          bash tests/haos_bootstrap_acceptance.sh control-center:beta
       - name: Scan the exact image for vulnerabilities
         run: |
           set -euo pipefail
@@ -55,7 +58,7 @@ jobs:
           printf '%s  %s\n' "$SCANNER_SHA" "$archive" | sha256sum --check
           tar -xzf "$archive" -C "$RUNNER_TEMP" trivy
           "$RUNNER_TEMP/trivy" image --scanners vuln --severity HIGH,CRITICAL --format table control-center:beta
-          "$RUNNER_TEMP/trivy" image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+          "$RUNNER_TEMP/trivy" image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 \
             --skip-db-update control-center:beta
       - name: Publish the tested beta image
         env:
@@ -65,8 +68,8 @@ jobs:
           image="ghcr.io/ferrynl/ha-control-center-$ARCH:$VERSION"
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           if docker buildx imagetools inspect "$image" >/dev/null 2>&1; then
-            echo "Version already exists for $ARCH"
-            exit 0
+            echo "Refusing to overwrite an existing version for $ARCH" >&2
+            exit 1
           fi
           docker tag control-center:beta "$image"
           docker push "$image" | tee "$RUNNER_TEMP/push.log"
