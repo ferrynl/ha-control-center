@@ -1,0 +1,9 @@
+# Explicitly accepted security risk CC-SEC-001
+
+Owner approval: Ferry, 13 December 2026, for the HAOS temporary root bootstrap only.
+
+Finding: Trivy DS-0002, Dockerfile.haos line 4, exact reviewed wrapper content. Supervisor creates a root-owned private /data directory and does not override image UID. Bootstrap prepares only its own directory, rejects symlinks, drops UID/GID and groups, sets no-new-privileges and verifies zero permitted, effective and ambient capabilities before running ingress. Generic web and workers remain nonroot. No Docker socket or additional host privileges in the wrapper.
+
+Scope: beta 6.1 experimental HAOS package. Review before any subsequent release or wrapper/bootstrap/permissions change; this is not approval for permanent root services or other images. Full SARIF is uploaded unchanged, including this finding. The separate policy gate rejects all other high/critical findings, invalid reports and scanner execution errors. Native tests on both architectures remain mandatory. Real HAOS acceptance remains outstanding.
+
+Residual risk: initialization executes as root within the container; this is not equivalent to a fully nonroot image. Do not mark the raw finding fixed or globally suppress DS-0002.

@@ -5,7 +5,7 @@ ROOT = Path(__file__).resolve().parents[1] / "control_center"
 def route(request):
     name = request.request.url.split("http://cc.test/",1)[-1]
     if name == "api/overview":
-        request.fulfill(json={"version":"0.2.0-beta.6","modules":[
+        request.fulfill(json={"version":"0.2.0-beta.6.1","modules":[
             {"key":"storage","label":"Storage & SMART","status":"partial"},
             {"key":"backups","label":"Backups","status":"reported"},
             {"key":"network","label":"Network & devices","status":"unavailable"},
@@ -71,7 +71,7 @@ with sync_playwright() as p:
         assert backups.get_by_text("full", exact=True).is_visible()
         assert storage.get_by_text("full", exact=True).count() == 0
         assert page.locator("#module-network").get_by_text("unavailable",exact=True).is_visible()
-        assert page.locator("#version").inner_text()=="0.2.0-beta.6"
+        assert page.locator("#version").inner_text()=="0.2.0-beta.6.1"
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert not errors,errors
         page.close()
