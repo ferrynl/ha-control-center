@@ -46,6 +46,27 @@ function addRow(rows, cells) {
   }
 }
 
+// Responsive SVG charts use reported measurements only; missing values are never zero-filled.
+function measurementChart(title, rows, series, formatter=String, mode="bar"){
+  const figure=element("figure");figure.className="measurement-chart";
+  figure.append(element("h3",title));
+  const usable=rows.filter(row=>series.some(s=>Number.isFinite(row[s.key])&&row[s.key]>=0));
+  if(!usable.length){figure.append(element("p","No measurements available yet."));return figure;}
+  const points=rows.slice(-90),width=720,height=300,left=100,right=700,top=24,bottom=238;
+  const max=Math.max(1,...points.flatMap(r=>series.map(s=>Number.isFinite(r[s.key])&&r[s.key]>=0?r[s.key]:0)));
+  const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+  svg.setAttribute("viewBox","0 0 "+width+" "+height);svg.setAttribute("role","img");svg.setAttribute("aria-label",title);
+  function shape(tag,attrs,label){const node=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))node.setAttribute(k,String(v));if(label!==undefined)node.textContent=label;svg.append(node);return node;}
+  for(let i=0;i<=4;i++){const y=bottom-i*(bottom-top)/4;shape("line",{x1:left,x2:right,y1:y,y2:y,stroke:"currentColor",opacity:.16});shape("text",{x:left-8,y:y+4,"text-anchor":"end",fill:"currentColor","font-size":13},formatter(max*i/4));}
+  const colors=["#039be5","#28a879","#e7a23b","#a881d5"], step=(right-left)/Math.max(1,points.length);
+  const x=i=>left+step*(i+.5), y=v=>bottom-v/max*(bottom-top);
+  for(const [j,s] of series.entries()){let previous=null;for(const [i,row] of points.entries()){const value=row[s.key];if(!Number.isFinite(value)||value<0){previous=null;continue;}const color=colors[j%colors.length];let mark;if(mode==="line"){if(previous!==null)shape("line",{x1:previous.x,y1:previous.y,x2:x(i),y2:y(value),stroke:color,"stroke-width":2.5});mark=shape("circle",{cx:x(i),cy:y(value),r:3.5,fill:color});previous={x:x(i),y:y(value)};}else{const barWidth=Math.min(46,step*.76/series.length);mark=shape("rect",{x:x(i)-barWidth*series.length/2+j*barWidth,y:y(value),width:barWidth,height:Math.max(1,bottom-y(value)),fill:color,rx:2});}const tip=document.createElementNS(svg.namespaceURI,"title");tip.textContent=row.label+" · "+s.label+": "+formatter(value);mark.append(tip);}}
+  const stride=Math.max(1,Math.ceil(points.length/5));for(let i=0;i<points.length;i+=stride)shape("text",{x:x(i),y:bottom+22,"text-anchor":"middle",fill:"currentColor","font-size":12},String(points[i].label).slice(0,20));
+  const legend=element("div");legend.className="chart-legend";for(const [i,s] of series.entries()){const item=element("span",s.label);item.style.borderColor=colors[i%colors.length];legend.append(item);}
+  figure.append(svg,legend);const expand=element("button","Enlarge chart");expand.type="button";expand.addEventListener("click",()=>{const dialog=element("dialog");dialog.className="chart-dialog";const close=element("button","Close");close.type="button";close.addEventListener("click",()=>dialog.close());dialog.addEventListener("close",()=>dialog.remove());dialog.append(element("h2",title),close,svg.cloneNode(true),legend.cloneNode(true));document.body.append(dialog);dialog.showModal();});figure.append(expand);return figure;
+}
+const bytesSeries=[{key:"rx",label:"Download"},{key:"tx",label:"Upload"}];
+
 function storageCells(app) {
   const total = formatBytes(app.reported_bytes);
   return [
@@ -105,10 +126,8 @@ async function loadHistory(panel, app) {
   try {
     const {daily,database} = await getJSON("api/storage/history/" + encodeURIComponent(app.slug));
     if (panel.firstChild !== heading) return;
-    if (!daily.length) {
-      panel.replaceChildren(heading, element("p", "No daily measurements yet."));
-      return;
-    }
+    if (!daily.length) panel.replaceChildren(heading, element("p", "No daily measurements yet."));
+    else {
     const note = element("p", "Up to 90 days in UTC. Hollow points show partial measurements.");
     const table = makeTable(["Date (UTC)", "Data", "Configuration", "Reported total", "Coverage"]);
     for (const sample of daily.slice().reverse()) {
@@ -117,6 +136,8 @@ async function loadHistory(panel, app) {
     const details = element("details");
     details.append(element("summary", "Show daily measurements"), table.wrapper);
     panel.replaceChildren(heading, note, plotHistory(daily), details);
+    }
+    panel.append(measurementChart("Database size history", (database?.daily||[]).map(r=>({...r,label:r.day})), [{key:"database_bytes",label:"Database size"}],formatBytes,"line"));
     const dbTable=makeTable(["Period","Database growth"]);
     for(const n of [1,7,30]){const value=database?.growth?.[n];addRow(dbTable.rows,[n+" days",value==null?"Unavailable":(value<0?"−":"+")+formatBytes(Math.abs(value))]);}
     panel.append(element("h3","Database growth"),element("p","Database-specific evidence only; missing measurements are not estimated."),dbTable.wrapper);
@@ -157,7 +178,7 @@ async function loadStorage(section) {
       for (const [slug, button] of views) button.setAttribute("aria-pressed", String(slug === app.slug));
       loadHistory(history, app);
     }
-    section.append(table.wrapper, history);
+    section.append(measurementChart("App storage comparison",inventory.apps.map(a=>({...a,label:a.name})),[{key:"data_bytes",label:"Data"},{key:"config_bytes",label:"Configuration"}],formatBytes),table.wrapper, history);
     select(inventory.apps[0]);
   } catch {
     section.append(element("p", "Storage inventory is unavailable."));
@@ -182,7 +203,7 @@ async function loadBandwidth(section) {
       }
       addRow(table.rows, [row.label, sample(row.rx, row.rx_sampled_at), sample(row.tx, row.tx_sampled_at)]);
     }
-    panel.append(table.wrapper);
+    panel.append(measurementChart("Traffic today",snapshot.traffic.map(r=>({...r,label:r.label})),bytesSeries,formatBytes),table.wrapper);
   } catch {
     panel.append(element("p", "Today's traffic from HA Bandwidth is unavailable."));
   }
@@ -209,7 +230,7 @@ async function loadBackups(section) {
       const size = backup.size_mb === null ? "Unavailable" : number.format(backup.size_mb) + " MB";
       addRow(table.rows, [new Date(backup.date).toLocaleString(), backup.type, size]);
     }
-    section.append(table.wrapper);
+    section.append(measurementChart("Backup size history",snapshot.backups.slice().sort((a,b)=>Date.parse(a.date)-Date.parse(b.date)).map(r=>({label:r.date.slice(0,10),size:r.size_mb})),[{key:"size",label:"Whole backup"}],v=>v.toFixed(1)+" MB","line"),table.wrapper);
   } catch {
     section.append(element("p", "Backup inventory is unavailable."));
   }
@@ -270,7 +291,7 @@ async function loadSmart(section) {
           reading(disk.media_errors), reading(disk.reallocated_sectors), reading(disk.pending_sectors),
           reading(disk.uncorrectable_sectors)]);
       }
-      result.append(table.wrapper);
+      result.append(measurementChart("Disk temperatures",data.devices.map(r=>({...r,label:r.device})),[{key:"temperature_c",label:"Temperature"}],v=>v.toFixed(1)+" °C"),table.wrapper);
     } catch {
       result.textContent = "SMART diagnostics are unavailable.";
     } finally {
@@ -290,7 +311,9 @@ function formatPercent(value) {
 
 async function loadImport(target) {
   try {
+    const generation = routeGeneration;
     const imported = await getJSON("api/imported-history");
+    if(generation !== routeGeneration)return;
     if (imported.status === "not_configured") return;
     const sections = [
       {id: "bandwidth", headers: ["Local hour", "Type", "Source", "Received", "Sent"],
@@ -313,6 +336,15 @@ async function loadImport(target) {
       }
       const table = makeTable(headers);
       for (const row of imported[id]) addRow(table.rows, cells(row));
+      const rows=imported[id];
+      if(id==="bandwidth"){
+        const sources=element("select");sources.setAttribute("aria-label","Traffic history source");
+        const choices=new Map(rows.map(r=>[JSON.stringify([r.kind,r.source]),r.label||r.source]));
+        for(const [key,label] of choices){const option=element("option",label);option.value=key;sources.append(option);}
+        const chart=element("div");
+        const show=()=>chart.replaceChildren(measurementChart("Imported hourly traffic",rows.filter(r=>JSON.stringify([r.kind,r.source])===sources.value).slice().sort((a,b)=>a.hour.localeCompare(b.hour)).map(r=>({...r,label:r.hour})),bytesSeries,formatBytes,"line"));
+        sources.addEventListener("change",show);show();section.append(sources,chart);
+      }else section.append(measurementChart("Imported performance history",rows.slice().sort((a,b)=>a.sampled_at-b.sampled_at).map(r=>({...r,label:new Date(r.sampled_at*1000).toLocaleString()})),[{key:"cpu",label:"CPU"},{key:"ram",label:"RAM"},{key:"swap",label:"Swap"}],v=>v.toFixed(0)+"%","line"));
       section.append(table.wrapper);
     }
   } catch {
@@ -385,7 +417,7 @@ async function loadSecurity(section) {
     section.append(element("h3","Central CVE inventory"),element("p",cves.scope||cves.status));
     const scan=makeTable(["App","Scan status","Critical","High","Medium","Low"]);
     for(const row of cves.apps)addRow(scan.rows,[row.slug,row.status,...["critical","high","medium","low"].map(k=>String(row.counts?.[k]??"—"))]);
-    section.append(scan.wrapper);
+    section.append(measurementChart("Reported CVE findings per app",cves.apps.filter(r=>["findings","no_findings_reported"].includes(r.status)).map(r=>({label:r.slug,...r.counts})),[{key:"critical",label:"Critical"},{key:"high",label:"High"},{key:"medium",label:"Medium"},{key:"low",label:"Low"}],v=>v.toFixed(0)),scan.wrapper);
   } catch {
     section.append(element("p","Runtime security checks unavailable."));
   }
@@ -502,7 +534,7 @@ async function loadNetwork(section){
     section.append(element("h3","NextDNS direct checks"),element("p",dns.status.replaceAll("_"," ")));
     const dnsTable=makeTable(["Method","Replies","Average","Jitter"]);
     for(const row of dns.results)addRow(dnsTable.rows,[row.method,String(row.received??"—")+" / "+String(row.sent??"—"),row.avg_ms==null?"Unavailable":row.avg_ms+" ms",row.jitter_ms==null?"Unavailable":row.jitter_ms+" ms"]);
-    section.append(dnsTable.wrapper);
+    section.append(measurementChart("NextDNS latency and jitter",dns.results.map(r=>({...r,label:r.method})),[{key:"avg_ms",label:"Latency"},{key:"jitter_ms",label:"Jitter"}],v=>v.toFixed(1)+" ms"),dnsTable.wrapper);
     const config=await getJSON("api/network/dns/settings");
     const profile=element("input");profile.type="password";profile.placeholder="NextDNS profile ID";profile.setAttribute("aria-label","NextDNS profile ID");
     const primary=element("input");primary.value=config.ipv4_primary||"";primary.placeholder="Primary IPv4";primary.setAttribute("aria-label","Primary IPv4");
@@ -533,37 +565,49 @@ async function loadNetwork(section){
   }catch{section.append(element("p","Network measurements unavailable."));}
 }
 
-async function load() {
-  const target = document.getElementById("modules");
-  const nav = document.getElementById("navigation");
-  try {
-    const data = await getJSON("api/overview");
-    document.getElementById("version").textContent = data.version;
-    target.replaceChildren();
-    nav.replaceChildren();
-    for (const module of data.modules) {
-      const section = element("section");
-      section.id = "module-" + module.key;
-      section.append(element("h2", module.label), element("p", module.status.replaceAll("_", " ")));
-      target.append(section);
-      const link = element("a", module.label);
-      link.href = "#" + section.id;
-      nav.append(link);
-      if (module.key === "network") loadNetwork(section);
-      if (module.key === "migration") loadMigration(section);
-      if (module.key === "performance") loadPerformance(section);
-      if (module.key === "security") loadSecurity(section);
-      if (module.key === "bandwidth") loadBandwidth(section);
-      if (module.key === "backups") loadBackups(section);
-      if (module.key === "storage") {
-        loadStorage(section);
-        loadSmart(section);
-      }
-    }
-    loadImport(target);
-  } catch {
-    target.textContent = "Module inventory unavailable";
+const icons = {dashboard:"▦",network:"◎",bandwidth:"⇅",security:"◇",performance:"↗",storage:"▤",backups:"◫",health:"♡",incidents:"≡",migration:"⚙"};
+const loaders = {network:loadNetwork,migration:loadMigration,performance:loadPerformance,security:loadSecurity,bandwidth:loadBandwidth,backups:loadBackups,storage:section=>{loadStorage(section);loadSmart(section);}};
+let inventory = [], active = "", routeGeneration = 0;
+const sidebar = document.getElementById("sidebar");
+const toggle = document.getElementById("menu-toggle");
+function closeMenu(){sidebar.classList.remove("open");toggle.setAttribute("aria-expanded","false");}
+toggle.addEventListener("click",()=>{const open=sidebar.classList.toggle("open");toggle.setAttribute("aria-expanded",String(open));});
+function icon(key){const node=element("span",icons[key]||"•");node.className="nav-icon";node.setAttribute("aria-hidden","true");return node;}
+function status(module){const node=element("span",module.status.replaceAll("_"," "));node.className="status";node.dataset.state=module.status;return node;}
+function moduleLink(module){const link=element("a");link.href="#"+module.key;link.append(icon(module.key),element("span",module.label));return link;}
+function renderPage(force=false){
+  const key=location.hash.slice(1).replace(/^module-/,"");
+  const selected=inventory.find(item=>item.key===key);
+  const next=selected?.key||"dashboard";
+  if(!force&&active===next)return;
+  active=next;++routeGeneration;
+  const target=document.getElementById("modules");
+  const nav=document.getElementById("navigation");
+  for(const link of nav.querySelectorAll("a")){if(link.getAttribute("href")==="#"+next)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");}
+  document.getElementById("page-title").textContent=selected?.label||"Dashboard";
+  target.replaceChildren();
+  if(!selected){
+    const grid=element("div");grid.className="dashboard-grid";
+    for(const module of inventory){const link=element("a");link.className="dashboard-card";link.href="#"+module.key;link.append(icon(module.key),element("strong",module.label),status(module));grid.append(link);}
+    target.append(grid);
+  }else{
+    const section=element("section");section.id="module-"+selected.key;
+    section.append(status(selected));target.append(section);
+    if(loaders[next])loaders[next](section);
+    else section.append(element("p","This module is not connected yet."));
+    if(next==="bandwidth"||next==="performance")loadImport(target);
   }
+  closeMenu();window.scrollTo(0,0);
 }
-
+async function load(){
+  const target=document.getElementById("modules");
+  try{
+    const data=await getJSON("api/overview");inventory=data.modules;
+    document.getElementById("version").textContent=data.version;
+    const nav=document.getElementById("navigation");nav.replaceChildren(moduleLink({key:"dashboard",label:"Dashboard"}),...inventory.map(moduleLink));
+    renderPage(true);
+  }catch{target.textContent="Module inventory unavailable";}
+}
+window.addEventListener("hashchange",()=>renderPage());
+document.getElementById("refresh").addEventListener("click",load);
 load();

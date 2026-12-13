@@ -5,7 +5,7 @@ ROOT = Path(__file__).resolve().parents[1] / "control_center"
 def route(request):
     name = request.request.url.split("http://cc.test/",1)[-1]
     if name == "api/overview":
-        request.fulfill(json={"version":"0.2.0-beta.7","modules":[
+        request.fulfill(json={"version":"0.2.0-beta.8","modules":[
             {"key":"storage","label":"Storage & SMART","status":"partial"},
             {"key":"backups","label":"Backups","status":"reported"},
             {"key":"network","label":"Network & devices","status":"unavailable"},
@@ -46,32 +46,57 @@ def route(request):
         request.abort()
 with sync_playwright() as p:
     browser=p.chromium.launch()
-    for width in (360,1280):
+    for width in (360, 768, 1280, 1920):
         page=browser.new_page(viewport={"width":width,"height":800})
         errors=[]
         page.on("pageerror",lambda e: errors.append(str(e)))
         page.route("http://cc.test/**",route)
         page.goto("http://cc.test/")
+        page.get_by_role("heading", name="Dashboard").wait_for()
+        page.locator(".dashboard-card").first.wait_for()
+        assert page.locator(".dashboard-card").count()==5
+        assert page.locator("#modules section").count()==0
+        def navigate(key):
+            if width <= 760:
+                page.locator("#menu-toggle").click()
+            page.locator(f'#navigation a[href="#{key}"]').click()
+            page.locator(f"#module-{key}").wait_for()
+            assert page.locator("#modules section").count()==1
+            assert page.locator(f'#navigation a[href="#{key}"]').get_attribute("aria-current")=="page"
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        navigate("storage")
         storage = page.locator("#module-storage")
         storage.get_by_role("button", name="Check collector status").click()
         storage.get_by_text("The collector could not access a disk or its snapshot.").wait_for()
         storage.get_by_role("img", name="Daily reported storage", exact=False).wait_for()
+        storage.get_by_role("img", name="App storage comparison").wait_for()
+        storage.get_by_role("button", name="Enlarge chart").first.click()
+        page.get_by_role("dialog").wait_for()
+        page.get_by_role("button", name="Close", exact=True).click()
         assert storage.get_by_role("row", name="First app", exact=False).get_by_text("≥ 2 KiB").is_visible()
         storage.get_by_role("button", name="Second app").click()
         storage.get_by_text("No daily measurements yet.").wait_for()
         storage.get_by_role("button", name="First app").click()
         storage.get_by_text("Show daily measurements").click()
-        assert storage.get_by_text("2026-12-13", exact=True).is_visible()
+        assert storage.get_by_role("cell", name="2026-12-13", exact=True).is_visible()
+        navigate("bandwidth")
         bandwidth = page.locator("#module-bandwidth")
-        bandwidth.get_by_text("2026-10-25T02", exact=True).wait_for()
+        bandwidth.get_by_role("img", name="Imported hourly traffic").wait_for()
+        bandwidth.get_by_role("cell", name="2026-10-25T02", exact=True).wait_for()
+        bandwidth.get_by_role("img", name="Traffic today").wait_for()
         assert bandwidth.get_by_role("row", name="OpenWrt WAN", exact=False).get_by_text("0 B", exact=True).is_visible()
-        assert page.locator("#module-performance").get_by_text("0%", exact=True).is_visible()
+        navigate("performance")
+        page.locator("#module-performance").get_by_role("cell", name="0%", exact=True).wait_for()
+        page.locator("#module-performance").get_by_role("img", name="Imported performance history").wait_for()
+        navigate("backups")
         backups = page.locator("#module-backups")
         backups.get_by_role("columnheader", name="Whole backup size").wait_for()
+        backups.get_by_role("img", name="Backup size history").wait_for()
         assert backups.get_by_text("full", exact=True).is_visible()
-        assert storage.get_by_text("full", exact=True).count() == 0
+        assert storage.count() == 0
+        navigate("network")
         assert page.locator("#module-network").get_by_text("unavailable",exact=True).is_visible()
-        assert page.locator("#version").inner_text()=="0.2.0-beta.7"
+        assert page.locator("#version").inner_text()=="0.2.0-beta.8"
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert not errors,errors
         page.close()
