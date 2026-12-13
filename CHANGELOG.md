@@ -1,0 +1,9 @@
+# Changelog
+
+## 0.2.0-beta.12
+
+- Accept strictly empty chunked requests through Home Assistant Ingress for local preview, import, rollback and restore.
+- Reject nonempty or ambiguous request framing; retain ingress authorization and snapshot digest verification.
+- Show migration HTTP failures and log scoped failure categories without exposing source data.
+- Add regression tests for empty and invalid request framing.
+- Real HAOS migration acceptance remains required; no source data is deleted.

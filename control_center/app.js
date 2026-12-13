@@ -531,9 +531,10 @@ async function loadMigration(section) {
       const digest=localApproved?.digest;
       localApproved=null;localPreview.disabled=localImport.disabled=true;
       localStatus.textContent="Validating local snapshot…";
+      let localFailure="Local snapshot unavailable or validation failed.";
       try{
-        const response=await fetch("api/migration/"+action+"/"+kind,{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":action,...(action==="local-import"?{"X-CC-Snapshot-SHA256":digest}:{})},body:new Blob([])});
-        if(!response.ok)throw Error();
+        const response=await fetch("api/migration/"+action+"/"+kind,{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":action,...(action==="local-import"?{"X-CC-Snapshot-SHA256":digest}:{})}});
+        if(!response.ok){localFailure="Local migration returned HTTP "+response.status+".";const reason=response.statusText; if(["Invalid empty migration body","Invalid migration headers","Snapshot missing","Snapshot permission denied","Database validation failed","Snapshot validation or staging failed"].includes(reason))localFailure+=" "+reason+".";throw Error();}
         const payload=await response.json();states=payload.imports;refreshActions();
         if(action==="local-preview"&&source.value===kind&&!states[kind]?.active&&!states[kind]?.archived)localApproved={kind,digest:payload.snapshot_sha256};
         localStatus.textContent=(action==="local-preview"?"Preview passed: ":"Import completed: ")+payload.bandwidth_rows+" traffic rows, "+payload.performance_rows+" performance rows."; 
@@ -543,7 +544,7 @@ async function loadMigration(section) {
         if(payload.security_history?.verified)localStatus.textContent+=" · Security observations: "+payload.security_history.rows+" verified rows.";
         for(const [name,report] of Object.entries(payload.extra||{}))localStatus.textContent+=" · "+name+": "+report.rows+" verified rows.";
         for(const [name,report] of Object.entries(payload.health||{}))localStatus.textContent+=" · "+name+": "+report.rows+" verified rows, "+formatBytes(report.raw_payload_bytes)+" → "+formatBytes(report.stored_payload_bytes)+" payload.";
-      }catch{localStatus.textContent="Local snapshot unavailable or validation failed. Original data was not modified.";}
+      }catch{localStatus.textContent=localFailure+" Original data was not modified.";}
       finally{localPreview.disabled=false;localImport.disabled=localApproved?.kind!==source.value;}
     }
     localPreview.addEventListener("click",()=>localOperation("local-preview"));
