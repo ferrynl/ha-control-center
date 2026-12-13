@@ -18,5 +18,7 @@ Every issue has acceptance criteria. Record the exact commit, test run and remai
 
 Storage collection starts with the server and refreshes hourly. History persists in `/data/storage-history.sqlite3`. Set `CONTROL_CENTER_HISTORY_PATH` when testing with a different writable directory. Database-size evidence and host-mounted volume permissions require separate verification.
 
+- Offline migration of HA Bandwidth hourly traffic and Security Center schema 3 performance history. Fixtures cover rollback, duplicates, the source remaining byte-for-byte unchanged, and dashboard rendering (#4, #5, #6).
+
 ## Remaining release gates
 SMART collector failure modes and real hardware access (#2); HAOS persistence and separate database-size evidence (#3); full network and security integration (#4, #5); migration and rollback (#6); image vulnerability scanning and real HAOS installation (#7). No release until required gates pass.

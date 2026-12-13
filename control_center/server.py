@@ -7,6 +7,7 @@ from threading import Event, Thread
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from . import VERSION
+from .imported_history import read_import
 from .modules import overview
 from .storage_history import StorageHistory
 from .storage_inventory import valid_slug
@@ -31,6 +32,9 @@ class Handler(BaseHTTPRequestHandler):
                 if module["key"] == "storage":
                     module["status"] = self.storage.snapshot["status"]
             body = self.encode_json({"version": VERSION, "modules": modules})
+            kind = "application/json"
+        elif path == "/api/imported-history":
+            body = self.encode_json(read_import(os.environ.get("CONTROL_CENTER_IMPORTED_HISTORY_PATH") or None))
             kind = "application/json"
         elif path == "/api/storage":
             body = self.encode_json(self.storage.snapshot)

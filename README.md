@@ -15,4 +15,4 @@ See [ROADMAP.md](ROADMAP.md) for milestones and pinned upstream versions.
 ## Run tests
 `python -m unittest discover -s tests -v`
 
-The initial dashboard is a development shell, not yet a replacement for either existing app. It has no hardware access and does not report fabricated measurements.
+Use [the history migration guide](MIGRATION.md) to preview measurements from HA Bandwidth and Security Center Pro exports. Live integrations and hardware access are under development.

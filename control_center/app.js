@@ -161,6 +161,44 @@ async function loadStorage(section) {
   }
 }
 
+function formatPercent(value) {
+  return value === null ? "Unavailable" : new Intl.NumberFormat(undefined, {
+    style: "percent", maximumFractionDigits: 2,
+  }).format(value / 100);
+}
+
+async function loadImport(target) {
+  try {
+    const imported = await getJSON("api/imported-history");
+    if (imported.status === "not_configured") return;
+    const sections = [
+      {id: "bandwidth", headers: ["Local hour", "Type", "Source", "Received", "Sent"],
+       cells: row => [row.hour, row.kind, row.label || row.source, formatBytes(row.rx), formatBytes(row.tx)]},
+      {id: "performance", headers: ["Measured at", "CPU", "RAM", "Swap"],
+       cells: row => [new Date(row.sampled_at * 1000).toLocaleString(), ...[row.cpu, row.ram, row.swap].map(formatPercent)]},
+    ];
+    for (const {id, headers, cells} of sections) {
+      const section = target.querySelector("#module-" + id);
+      if (!section) continue;
+      section.classList.add("imported-history");
+      section.append(element("h3", "Imported history"));
+      if (imported.status !== "reported") {
+        section.append(element("p", "Imported history is unavailable."));
+        continue;
+      }
+      if (!imported[id].length) {
+        section.append(element("p", "No measurements in this import."));
+        continue;
+      }
+      const table = makeTable(headers);
+      for (const row of imported[id]) addRow(table.rows, cells(row));
+      section.append(table.wrapper);
+    }
+  } catch {
+    // The live module overview remains usable if the optional import is unavailable.
+  }
+}
+
 async function load() {
   const target = document.getElementById("modules");
   const nav = document.getElementById("navigation");
@@ -179,6 +217,7 @@ async function load() {
       nav.append(link);
       if (module.key === "storage") loadStorage(section);
     }
+    loadImport(target);
   } catch {
     target.textContent = "Module inventory unavailable";
   }
