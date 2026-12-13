@@ -7,6 +7,7 @@ from threading import Event, Thread
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from . import VERSION
+from .bandwidth import BandwidthMonitor
 from .imported_history import read_import
 from .modules import overview
 from .smart_snapshot import read_snapshot
@@ -18,6 +19,7 @@ ROOT = Path(__file__).parent
 ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
 
 class Handler(BaseHTTPRequestHandler):
+    bandwidth = BandwidthMonitor()
     storage = StorageMonitor(StorageHistory(os.environ.get(
         "CONTROL_CENTER_HISTORY_PATH", "/data/storage-history.sqlite3"
     )))
@@ -32,12 +34,17 @@ class Handler(BaseHTTPRequestHandler):
             for module in modules:
                 if module["key"] == "storage":
                     module["status"] = self.storage.snapshot["status"]
+                elif module["key"] == "bandwidth":
+                    module["status"] = self.bandwidth.snapshot["status"]
                 elif module["key"] == "backups":
                     module["status"] = self.storage.backups["status"]
             body = self.encode_json({"version": VERSION, "modules": modules})
             kind = "application/json"
         elif path == "/api/imported-history":
             body = self.encode_json(read_import(os.environ.get("CONTROL_CENTER_IMPORTED_HISTORY_PATH") or None))
+            kind = "application/json"
+        elif path == "/api/bandwidth":
+            body = self.encode_json(self.bandwidth.snapshot)
             kind = "application/json"
         elif path == "/api/backups":
             body = self.encode_json(self.storage.backups)
@@ -82,12 +89,17 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     stop = Event()
-    collector = Thread(target=Handler.storage.run, args=(stop,), daemon=True)
+    collectors = [
+        Thread(target=monitor.run, args=(stop,), daemon=True)
+        for monitor in (Handler.storage, Handler.bandwidth)
+    ]
     with ThreadingHTTPServer(("0.0.0.0", 8099), Handler) as server:
-        collector.start()
+        for collector in collectors:
+            collector.start()
         try:
             server.serve_forever()
         finally:
             stop.set()
-            collector.join(12)
+            for collector in collectors:
+                collector.join(12)
 
