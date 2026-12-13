@@ -10,3 +10,6 @@ Residual risk: initialization executes as root within the container; this is not
 
 ## Version-only reissue as beta 7
 Reviewed 13 December 2026: beta 7 is the same HAOS bootstrap and runtime implementation as beta 6.1, with version metadata and matching test expectations changed to work around the reported HA update detection issue. The previously approved CC-SEC-001 risk is unchanged; the exact wrapper and source policy are unchanged. Full native and security checks and exact-image publication gates must pass again. No additional privileges are authorized. Real HAOS acceptance remains outstanding.
+
+## Beta 8 interface revision
+Bootstrap, HAOS wrapper, permissions and security gate unchanged; the changes concern browser layout and navigation only. Re-run all native and source security checks before release. Real HAOS acceptance remains required.

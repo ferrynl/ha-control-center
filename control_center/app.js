@@ -290,7 +290,9 @@ function formatPercent(value) {
 
 async function loadImport(target) {
   try {
+    const generation = routeGeneration;
     const imported = await getJSON("api/imported-history");
+    if(generation !== routeGeneration)return;
     if (imported.status === "not_configured") return;
     const sections = [
       {id: "bandwidth", headers: ["Local hour", "Type", "Source", "Received", "Sent"],
@@ -533,37 +535,49 @@ async function loadNetwork(section){
   }catch{section.append(element("p","Network measurements unavailable."));}
 }
 
-async function load() {
-  const target = document.getElementById("modules");
-  const nav = document.getElementById("navigation");
-  try {
-    const data = await getJSON("api/overview");
-    document.getElementById("version").textContent = data.version;
-    target.replaceChildren();
-    nav.replaceChildren();
-    for (const module of data.modules) {
-      const section = element("section");
-      section.id = "module-" + module.key;
-      section.append(element("h2", module.label), element("p", module.status.replaceAll("_", " ")));
-      target.append(section);
-      const link = element("a", module.label);
-      link.href = "#" + section.id;
-      nav.append(link);
-      if (module.key === "network") loadNetwork(section);
-      if (module.key === "migration") loadMigration(section);
-      if (module.key === "performance") loadPerformance(section);
-      if (module.key === "security") loadSecurity(section);
-      if (module.key === "bandwidth") loadBandwidth(section);
-      if (module.key === "backups") loadBackups(section);
-      if (module.key === "storage") {
-        loadStorage(section);
-        loadSmart(section);
-      }
-    }
-    loadImport(target);
-  } catch {
-    target.textContent = "Module inventory unavailable";
+const icons = {dashboard:"▦",network:"◎",bandwidth:"⇅",security:"◇",performance:"↗",storage:"▤",backups:"◫",health:"♡",incidents:"≡",migration:"⚙"};
+const loaders = {network:loadNetwork,migration:loadMigration,performance:loadPerformance,security:loadSecurity,bandwidth:loadBandwidth,backups:loadBackups,storage:section=>{loadStorage(section);loadSmart(section);}};
+let inventory = [], active = "", routeGeneration = 0;
+const sidebar = document.getElementById("sidebar");
+const toggle = document.getElementById("menu-toggle");
+function closeMenu(){sidebar.classList.remove("open");toggle.setAttribute("aria-expanded","false");}
+toggle.addEventListener("click",()=>{const open=sidebar.classList.toggle("open");toggle.setAttribute("aria-expanded",String(open));});
+function icon(key){const node=element("span",icons[key]||"•");node.className="nav-icon";node.setAttribute("aria-hidden","true");return node;}
+function status(module){const node=element("span",module.status.replaceAll("_"," "));node.className="status";node.dataset.state=module.status;return node;}
+function moduleLink(module){const link=element("a");link.href="#"+module.key;link.append(icon(module.key),element("span",module.label));return link;}
+function renderPage(force=false){
+  const key=location.hash.slice(1).replace(/^module-/,"");
+  const selected=inventory.find(item=>item.key===key);
+  const next=selected?.key||"dashboard";
+  if(!force&&active===next)return;
+  active=next;++routeGeneration;
+  const target=document.getElementById("modules");
+  const nav=document.getElementById("navigation");
+  for(const link of nav.querySelectorAll("a")){if(link.getAttribute("href")==="#"+next)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");}
+  document.getElementById("page-title").textContent=selected?.label||"Dashboard";
+  target.replaceChildren();
+  if(!selected){
+    const grid=element("div");grid.className="dashboard-grid";
+    for(const module of inventory){const link=element("a");link.className="dashboard-card";link.href="#"+module.key;link.append(icon(module.key),element("strong",module.label),status(module));grid.append(link);}
+    target.append(grid);
+  }else{
+    const section=element("section");section.id="module-"+selected.key;
+    section.append(status(selected));target.append(section);
+    if(loaders[next])loaders[next](section);
+    else section.append(element("p","This module is not connected yet."));
+    if(next==="bandwidth"||next==="performance")loadImport(target);
   }
+  closeMenu();window.scrollTo(0,0);
 }
-
+async function load(){
+  const target=document.getElementById("modules");
+  try{
+    const data=await getJSON("api/overview");inventory=data.modules;
+    document.getElementById("version").textContent=data.version;
+    const nav=document.getElementById("navigation");nav.replaceChildren(moduleLink({key:"dashboard",label:"Dashboard"}),...inventory.map(moduleLink));
+    renderPage(true);
+  }catch{target.textContent="Module inventory unavailable";}
+}
+window.addEventListener("hashchange",()=>renderPage());
+document.getElementById("refresh").addEventListener("click",load);
 load();
