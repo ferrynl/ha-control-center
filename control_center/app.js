@@ -699,8 +699,35 @@ async function loadNetwork(section){
   }catch{section.append(element("p","Network measurements unavailable."));}
 }
 
+
+async function loadHealth(section){
+  const checks=await Promise.allSettled(["api/network/dns","api/network/router","api/network/zyxel"].map(getJSON));
+  if(!section.isConnected)return;
+  const [dns,router,modem]=checks.map(r=>r.status==="fulfilled"?r.value:null);
+  const table=makeTable(["Check","Result"]);
+  for(const [name,value] of [["NextDNS",dns],["OpenWrt",router],["Zyxel",modem]])addRow(table.rows,[name,value?.status||"Unavailable"]);
+  section.append(element("h2","Network health"),table.wrapper);
+  const rows=(dns?.results||[]).map(r=>({...r,label:r.method,loss:Number.isFinite(r.sent)&&Number.isFinite(r.received)&&r.sent>0&&r.received>=0&&r.received<=r.sent?100*(r.sent-r.received)/r.sent:null}));
+  section.append(measurementChart("NextDNS latency and jitter",rows,[{key:"avg_ms",label:"Latency"},{key:"jitter_ms",label:"Jitter"}],v=>v.toFixed(1)+" ms"),measurementChart("DNS unanswered queries",rows,[{key:"loss",label:"Unanswered"}],v=>v.toFixed(0)+"%"));
+  const detail=makeTable(["Method","Replies","Latency","Jitter"]);
+  for(const r of rows)addRow(detail.rows,[r.method,String(r.received??"—")+" / "+String(r.sent??"—"),r.avg_ms==null?"Unavailable":r.avg_ms+" ms",r.jitter_ms==null?"Unavailable":r.jitter_ms+" ms"]);
+  section.append(detail.wrapper,element("p","DNS unanswered queries are not ICMP packet loss. Direct ping and persistent health history are not yet integrated."));
+  const link=element("a","Configure NextDNS in Network");link.href="#network";section.append(link);
+}
+async function loadIncidents(section){
+  const data=await getJSON("api/incidents").catch(()=>null);
+  if(!section.isConnected)return;
+  section.append(element("h2","Current collector diagnostics"),element("p","Current status only; historical router and application logs are not yet imported."));
+  if(!data){section.append(element("p","Diagnostics unavailable."));return;}
+  const filter=element("select");filter.setAttribute("aria-label","Filter diagnostic status");
+  for(const [key,label] of [["all","All"],["attention","Needs attention"]]){const o=element("option",label);o.value=key;filter.append(o);}
+  const panel=element("div");
+  function render(){const t=makeTable(["Source","Status","Checked at"]);for(const row of data.entries){if(filter.value==="attention"&&row.status==="reported")continue;addRow(t.rows,[row.source,row.status,row.checked_at||"Unavailable"]);}panel.replaceChildren(t.wrapper);}
+  filter.addEventListener("change",render);section.append(filter,panel);render();
+}
+
 const icons = {dashboard:"▦",network:"◎",bandwidth:"⇅",security:"◇",performance:"↗",storage:"▤",backups:"◫",health:"♡",incidents:"≡",migration:"⚙"};
-const loaders = {network:loadNetwork,migration:loadMigration,performance:loadPerformance,security:loadSecurity,bandwidth:loadBandwidth,backups:loadBackups,storage:section=>{loadStorage(section);loadSmart(section);}};
+const loaders = {health:loadHealth,incidents:loadIncidents,network:loadNetwork,migration:loadMigration,performance:loadPerformance,security:loadSecurity,bandwidth:loadBandwidth,backups:loadBackups,storage:section=>{loadStorage(section);loadSmart(section);}};
 let inventory = [], active = "", routeGeneration = 0;
 const sidebar = document.getElementById("sidebar");
 const toggle = document.getElementById("menu-toggle");
