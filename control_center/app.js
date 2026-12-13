@@ -503,7 +503,9 @@ async function loadMigration(section) {
         if(!response.ok)throw Error();
         const payload=await response.json();states=payload.imports;refreshActions();
         if(action==="local-preview"&&source.value===kind&&!states[kind]?.active&&!states[kind]?.archived)localApproved=kind;
-        localStatus.textContent=(action==="local-preview"?"Preview passed: ":"Import completed: ")+payload.bandwidth_rows+" traffic rows, "+payload.performance_rows+" performance rows.";
+        localStatus.textContent=(action==="local-preview"?"Preview passed: ":"Import completed: ")+payload.bandwidth_rows+" traffic rows, "+payload.performance_rows+" performance rows."; 
+        if(payload.traffic_verified)localStatus.textContent+=" · Traffic totals verified: "+formatBytes(payload.traffic_rx_bytes)+" download / "+formatBytes(payload.traffic_tx_bytes)+" upload.";
+        localStatus.textContent+=" Source: "+formatBytes(payload.source_bytes)+" · imported: "+formatBytes(payload.imported_bytes)+". Other source tables are not included.";
       }catch{localStatus.textContent="Local snapshot unavailable or validation failed. Original data was not modified.";}
       finally{localPreview.disabled=false;localImport.disabled=localApproved!==source.value;}
     }

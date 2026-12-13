@@ -128,18 +128,39 @@ def migrate(output, bandwidth=None, security=None):
                     sampled_at REAL PRIMARY KEY NOT NULL, cpu REAL, ram REAL, swap REAL
                 ) WITHOUT ROWID
             """)
+            traffic_totals = [0, 0, 0]
             if bandwidth is not None:
+                def checked_rows(rows):
+                    for row in rows:
+                        traffic_totals[0] += 1
+                        traffic_totals[1] += row[4]
+                        traffic_totals[2] += row[5]
+                        yield row
                 with closing(traffic_rows(bandwidth)) as rows:
-                    target.executemany("INSERT INTO bandwidth_traffic VALUES (?, ?, ?, ?, ?, ?)", rows)
+                    target.executemany("INSERT INTO bandwidth_traffic VALUES (?, ?, ?, ?, ?, ?)", checked_rows(rows))
+                actual = [0, 0, 0]
+                for rx, tx in target.execute("SELECT rx,tx FROM bandwidth_traffic"):
+                    actual[0] += 1
+                    actual[1] += rx
+                    actual[2] += tx
+                if actual != traffic_totals:
+                    raise ValueError("Traffic count or byte totals changed during migration.")
             if security is not None:
                 target.executemany("INSERT INTO security_performance VALUES (?, ?, ?, ?)", performance_rows(security))
             summary = {
                 "format_version": FORMAT_VERSION,
+                "traffic_verified": bandwidth is not None,
+                "traffic_rx_bytes": traffic_totals[1] if bandwidth is not None else None,
+                "traffic_tx_bytes": traffic_totals[2] if bandwidth is not None else None,
+                "scope": "Traffic and performance only; other source tables are not imported.",
                 "bandwidth_rows": target.execute("SELECT count(*) FROM bandwidth_traffic").fetchone()[0],
                 "performance_rows": target.execute("SELECT count(*) FROM security_performance").fetchone()[0],
             }
             if target.execute("PRAGMA quick_check(1)").fetchone() != ("ok",):
                 raise ValueError("The new history database failed the SQLite integrity check.")
+
+        summary["source_bytes"] = sum(path.stat().st_size for path in inputs)
+        summary["imported_bytes"] = staged.stat().st_size
 
         # Both paths are on the same filesystem. The destination appears only after
         # validation and commit, and a concurrent import cannot replace it.
