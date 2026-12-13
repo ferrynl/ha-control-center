@@ -435,6 +435,38 @@ async function loadMigration(section) {
     for(const [key,label] of [["bandwidth","HA Bandwidth SQLite backup"],["security","Security Center diagnostics JSON"]]){
       const option=element("option",label);option.value=key;source.append(option);
     }
+    const mode=element("select");mode.setAttribute("aria-label","Source detection method");
+    for(const [key,label] of [["auto","Automatically detect"],["select","Select installed app"],["manual","Enter app ID"]]){
+      const option=element("option",label);option.value=key;mode.append(option);
+    }
+    const installed=element("select");installed.setAttribute("aria-label","Installed source app");
+    const slug=element("input");slug.type="text";slug.maxLength=128;slug.setAttribute("aria-label","Manual app ID");
+    const check=element("button","Check source");check.type="button";
+    const sourceStatus=element("p");sourceStatus.setAttribute("role","status");
+    function refreshSourceFields(){installed.hidden=mode.value!=="select";slug.hidden=mode.value!=="manual";sourceStatus.textContent="Source not yet checked.";}
+    mode.addEventListener("change",refreshSourceFields);
+    source.addEventListener("change",refreshSourceFields);
+    installed.addEventListener("change",refreshSourceFields);
+    slug.addEventListener("input",refreshSourceFields);
+    refreshSourceFields();
+    getJSON("api/migration/sources").then(payload=>{
+      for(const row of payload.addons||[]){
+        const option=element("option",row.slug+(row.version?" ("+row.version+")":""));option.value=row.slug;installed.append(option);
+      }
+    }).catch(()=>{sourceStatus.textContent="Installed app list unavailable.";});
+    check.addEventListener("click",async()=>{
+      const selection={source:source.value,mode:mode.value,slug:mode.value==="manual"?slug.value.trim():mode.value==="select"?installed.value:""};
+      check.disabled=true;
+      try{
+        const response=await fetch("api/migration/source/check",{method:"POST",headers:{"Content-Type":"application/json","X-CC-Migration":"source-check"},body:JSON.stringify(selection)});
+        if(!response.ok)throw Error();
+        const report=await response.json();
+        if(source.value!==selection.source||mode.value!==selection.mode||(selection.mode==="manual"&&slug.value.trim()!==selection.slug)||(selection.mode==="select"&&installed.value!==selection.slug))return;
+        sourceStatus.textContent=report.status+(report.addon?" · "+report.addon.slug:"")+" · "+report.scope;
+      }catch{sourceStatus.textContent="Source check failed.";}
+      finally{check.disabled=false;}
+    });
+    section.append(element("h3","Source app configuration"),source,mode,installed,slug,check,sourceStatus);
     const file=element("input");file.type="file";file.setAttribute("aria-label","Backup file");
     const button=element("button","Run migration preview");button.type="button";
     const result=element("p");result.setAttribute("role","status");
@@ -481,7 +513,7 @@ async function loadMigration(section) {
     rollback.addEventListener("click",()=>operation("rollback"));
     restore.addEventListener("click",()=>operation("restore"));
     refreshActions();
-    section.append(source,file,button,commit,rollback,restore,result,element("p","Imports cover supported traffic and performance history only."));
+    section.append(file,button,commit,rollback,restore,result,element("p","Imports cover supported traffic and performance history only."));
     section.append(element("h3","Local migration (no download/upload)"),element("p","A source app must explicitly prepare a local snapshot first. Supported bandwidth tables and performance history are validated and copied. Unknown tables are excluded."));
     const localStatus=element("p");localStatus.setAttribute("role","status");
     const localTable=makeTable(["Source","Local snapshot","Size"]);
