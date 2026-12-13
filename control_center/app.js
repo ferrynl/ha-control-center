@@ -402,16 +402,46 @@ async function loadMigration(section) {
       if(!file.files.length){result.textContent="Select a backup first.";return;}
       const selected=file.files[0], kind=source.value, max=kind==="bandwidth"?256*1024*1024:16*1024*1024;
       if(!selected.size||selected.size>max){result.textContent="File exceeds the supported size limit.";return;}
-      button.disabled=true;result.textContent="Validating backup…";
+      approved=null;refreshActions();button.disabled=true;result.textContent="Validating backup…";
       try{
         const response=await fetch("api/migration/preview/"+kind,{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":"preview"},body:selected});
         if(!response.ok)throw Error();
         const data=await response.json();
+        approved={file:selected,kind};refreshActions();
         result.textContent="Preview passed: "+data.bandwidth_rows+" traffic rows, "+data.performance_rows+" performance rows. Nothing imported.";
       }catch{result.textContent="Preview failed. Check backup format and available space.";}
       finally{button.disabled=false;}
     });
-    section.append(source,file,button,result,element("p","Final import and settings transfer are not yet available in this interface."));
+    const commit=element("button","Import selected backup");commit.type="button";commit.disabled=true;
+    const rollback=element("button","Roll back selected source");rollback.type="button";
+    const restore=element("button","Restore selected source");restore.type="button";
+    let approved=null,states=data.imports||{};
+    function refreshActions(){
+      const state=states[source.value]||{};
+      commit.disabled=!(approved&&approved.file===file.files[0]&&approved.kind===source.value&&!state.active&&!state.archived);
+      rollback.disabled=!state.active;
+      restore.disabled=!state.archived;
+    }
+    source.addEventListener("change",()=>{approved=null;refreshActions();});
+    file.addEventListener("change",()=>{approved=null;refreshActions();});
+    async function operation(action){
+      if(!window.confirm(action+" "+source.value+" history? Original apps remain unchanged."))return;
+      const kind=source.value, selected=file.files[0];
+      if(action==="import"&&(!approved||approved.file!==selected||approved.kind!==kind))return;
+      commit.disabled=rollback.disabled=restore.disabled=button.disabled=true;
+      try{
+        const response=await fetch("api/migration/"+action+"/"+kind,{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":action},body:action==="import"?selected:new Blob([])});
+        if(!response.ok)throw Error();
+        const payload=await response.json();states=payload.imports;approved=null;
+        result.textContent=action+" completed. Reload the page to view updated imported history.";
+      }catch{result.textContent="Operation failed; existing imports and original apps remain unchanged.";}
+      finally{button.disabled=false;refreshActions();}
+    }
+    commit.addEventListener("click",()=>operation("import"));
+    rollback.addEventListener("click",()=>operation("rollback"));
+    restore.addEventListener("click",()=>operation("restore"));
+    refreshActions();
+    section.append(source,file,button,commit,rollback,restore,result,element("p","Imports cover supported traffic and performance history only. Settings transfer is not yet available."));
   } catch {
     section.append(element("p","Source detection unavailable."));
   }

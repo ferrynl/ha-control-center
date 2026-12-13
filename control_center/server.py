@@ -11,6 +11,7 @@ from .bandwidth import BandwidthMonitor
 from .imported_history import read_import
 from .modules import overview
 from .migration_upload import preview_upload
+from .migration_store import MigrationStore
 from .migration_inventory import inventory as migration_inventory
 from .performance import PerformanceMonitor
 from .runtime_security import collect as runtime_security
@@ -24,6 +25,7 @@ ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
 
 class Handler(BaseHTTPRequestHandler):
     migration_lock = Lock()
+    migration_store = MigrationStore('/data/control-center')
     bandwidth = BandwidthMonitor()
     performance = PerformanceMonitor()
     storage = StorageMonitor(StorageHistory(os.environ.get(
@@ -34,10 +36,13 @@ class Handler(BaseHTTPRequestHandler):
         if self.client_address[0] != "172.30.32.2":
             self.send_error(403)
             return
-        if self.path not in ("/api/migration/preview/bandwidth", "/api/migration/preview/security"):
+        parts=self.path.split("/")
+        if len(parts)!=5 or parts[:3]!=["","api","migration"] or parts[3] not in ("preview","import","rollback","restore") or parts[4] not in ("bandwidth","security"):
+
             self.send_error(404)
             return
-        if self.headers.get("X-CC-Migration") != "preview" or self.headers.get("Content-Type") != "application/octet-stream" or self.headers.get("Transfer-Encoding"):
+        action, source = parts[3:]
+        if self.headers.get("X-CC-Migration") != action or self.headers.get("Content-Type") != "application/octet-stream" or self.headers.get("Transfer-Encoding"):
             self.send_error(400)
             return
         if not self.migration_lock.acquire(blocking=False):
@@ -46,7 +51,16 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self.connection.settimeout(15)
             length=int(self.headers.get("Content-Length","0"))
-            result=preview_upload(self.rfile,length,self.path.rsplit("/",1)[1],"/data/control-center")
+            if action=="preview":
+                result=preview_upload(self.rfile,length,source,"/data/control-center")
+            elif action=="import":
+                result=self.migration_store.import_upload(self.rfile,length,source)
+            else:
+                if length!=0:
+                    raise ValueError("Unexpected body")
+                self.migration_store.toggle(source,restore=action=="restore")
+                result={"status":"ok"}
+            result["imports"]=self.migration_store.status()
             body=self.encode_json(result)
             self.send_response(200)
             self.send_header("Content-Type","application/json")
@@ -56,7 +70,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
         except (OSError,ValueError,sqlite3.Error,RecursionError):
-            self.send_error(400,"Migration preview failed; check source format and available space")
+            self.send_error(400,"Migration operation failed; check format, space and existing imports")
         finally:
             self.migration_lock.release()
 
@@ -90,10 +104,10 @@ class Handler(BaseHTTPRequestHandler):
             body = self.encode_json(runtime_security())
             kind = "application/json"
         elif path == "/api/migration":
-            body = self.encode_json(migration_inventory())
+            body = self.encode_json({**migration_inventory(), "imports":self.migration_store.status()})
             kind = "application/json"
         elif path == "/api/imported-history":
-            body = self.encode_json(read_import(os.environ.get("CONTROL_CENTER_IMPORTED_HISTORY_PATH") or None))
+            body = self.encode_json(self.migration_store.read() if not os.environ.get("CONTROL_CENTER_IMPORTED_HISTORY_PATH") else read_import(os.environ["CONTROL_CENTER_IMPORTED_HISTORY_PATH"]))
             kind = "application/json"
         elif path == "/api/bandwidth":
             body = self.encode_json(self.bandwidth.snapshot)

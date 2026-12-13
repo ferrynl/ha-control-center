@@ -26,3 +26,7 @@ Keep both source apps installed and create verified HA backups before cutover. I
 ## Dashboard preview
 
 Settings · Migration accepts one offline HA Bandwidth SQLite backup (up to 256 MiB) or Security Center schema 3 JSON export (up to 16 MiB). The administrator selects a source and file and presses Run migration preview. The server validates a temporary copy and reports supported row counts; temporary files are removed. No live history is replaced. Final import, backup verification and full settings transfer remain separate work.
+
+## Import, rollback and restore
+
+After a successful dashboard preview, explicitly confirm import. Each source is stored in its own validated SQLite database under the private app data directory. Imports coexist and survive restart; an existing active or archived import is never overwritten. Rollback archives a selected import without deleting its bytes; restore makes it visible again. This affects imported history only, not the live measurements or the original apps. Settings, additional historical tables and HAOS validation remain open.
