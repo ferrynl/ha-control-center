@@ -1,5 +1,6 @@
 """Administrator ingress-only development shell."""
 import json
+import re
 import os
 import sqlite3
 from datetime import datetime, timezone
@@ -22,10 +23,12 @@ from .zyxel_monitor import ZyxelMonitor
 from .active_preferences import status as preference_status
 from .migration_upload import preview_upload
 from .migration_store import MigrationStore
+from .local_migration import open_source, availability
 from .settings_migration import preview_settings
 from .settings_store import SettingsStore
-from .migration_inventory import inventory as migration_inventory
+from .migration_inventory import inventory as migration_inventory, installed_sources, check_selection
 from .performance import PerformanceMonitor
+from .source_prepare import prepare_route
 from .runtime_security import collect as runtime_security
 from .smart_snapshot import read_snapshot
 from .storage_history import StorageHistory
@@ -78,7 +81,35 @@ class Handler(BaseHTTPRequestHandler):
             except (OSError,ValueError,RecursionError):self.send_error(400,"Invalid DNS settings")
             finally:self.migration_lock.release()
             return
-        if self.path in ("/api/migration/settings/preview", "/api/migration/settings/save"):
+        if self.path in ("/api/migration/source/check","/api/migration/source/prepare"):
+            preparing=self.path.endswith("/prepare")
+            if self.headers.get("X-CC-Migration") != ("source-prepare" if preparing else "source-check") or self.headers.get("Content-Type") != "application/json" or self.headers.get("Transfer-Encoding"):
+                self.send_error(400)
+                return
+            try:
+                self.connection.settimeout(10)
+                length=int(self.headers.get("Content-Length","0"))
+                if not 0<length<=1024:
+                    raise ValueError("Invalid body length")
+                raw=self.rfile.read(length)
+                if len(raw)!=length:
+                    raise ValueError("Incomplete body")
+                request=json.loads(raw)
+                if not isinstance(request,dict) or set(request)!={"source","mode","slug"}:
+                    raise ValueError("Invalid selection")
+                result=(prepare_route if preparing else check_selection)(request["source"],request["mode"],request["slug"])
+                body=self.encode_json(result)
+                self.send_response(200)
+                self.send_header("Content-Type","application/json")
+                self.send_header("Cache-Control","no-store")
+                self.send_header("X-Content-Type-Options","nosniff")
+                self.send_header("Content-Length",str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            except (OSError,ValueError,TypeError,RecursionError):
+                self.send_error(400,"Invalid source selection")
+            return
+        if self.path in ("/api/migration/settings/preview", "/api/migration/settings/save", "/api/migration/settings/local-preview"):
             action = self.path.rsplit("/",1)[1]
             if self.headers.get("X-CC-Migration") != "settings-"+action or self.headers.get("Content-Type") != "application/octet-stream" or self.headers.get("Transfer-Encoding"):
                 self.send_error(400)
@@ -89,7 +120,15 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 self.connection.settimeout(15)
                 length=int(self.headers.get("Content-Length","0"))
-                if action=="preview":
+                if action=="local-preview":
+                    if length not in (8,9):
+                        raise ValueError("Invalid source length")
+                    raw=self.rfile.read(length)
+                    if raw not in (b"bandwidth",b"security"):
+                        raise ValueError("Invalid source")
+                    with open_source(raw.decode()+"-settings") as (stream,size):
+                        result=preview_settings(stream,size)
+                elif action=="preview":
                     result=preview_settings(self.rfile,length)
                 else:
                     if not 0<length<=65536:
@@ -112,7 +151,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.migration_lock.release()
             return
         parts=self.path.split("/")
-        if len(parts)!=5 or parts[:3]!=["","api","migration"] or parts[3] not in ("preview","import","rollback","restore") or parts[4] not in ("bandwidth","security"):
+        if len(parts)!=5 or parts[:3]!=["","api","migration"] or parts[3] not in ("preview","import","rollback","restore","local-preview","local-import") or parts[4] not in ("bandwidth","security"):
 
             self.send_error(404)
             return
@@ -126,7 +165,16 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self.connection.settimeout(15)
             length=int(self.headers.get("Content-Length","0"))
-            if action=="preview":
+            if action in ("local-preview","local-import"):
+                if length != 0:
+                    raise ValueError("Unexpected body")
+                digest=self.headers.get("X-CC-Snapshot-SHA256", "")
+                if action=="local-import" and not re.fullmatch(r"[a-f0-9]{64}",digest):
+                    raise ValueError("Preview digest required")
+                with open_source(source) as (stream, size):
+                    result = (preview_upload(stream,size,source,"/data/control-center") if action=="local-preview" else
+                              self.migration_store.import_upload(stream,size,source,digest))
+            elif action=="preview":
                 result=preview_upload(self.rfile,length,source,"/data/control-center")
             elif action=="import":
                 result=self.migration_store.import_upload(self.rfile,length,source)
@@ -183,11 +231,14 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/security":
             body = self.encode_json(runtime_security())
             kind = "application/json"
+        elif path == "/api/migration/sources":
+            body = self.encode_json(installed_sources())
+            kind = "application/json"
         elif path == "/api/migration/settings":
             body = self.encode_json(self.settings_store.read())
             kind = "application/json"
         elif path == "/api/migration":
-            body = self.encode_json({**migration_inventory(), "imports":self.migration_store.status()})
+            body = self.encode_json({**migration_inventory(), "imports":self.migration_store.status(), "local_sources":availability()})
             kind = "application/json"
         elif path == "/api/imported-history":
             body = self.encode_json(self.migration_store.read() if not os.environ.get("CONTROL_CENTER_IMPORTED_HISTORY_PATH") else read_import(os.environ["CONTROL_CENTER_IMPORTED_HISTORY_PATH"]))

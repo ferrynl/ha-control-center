@@ -10,10 +10,15 @@ import sqlite3
 import tempfile
 from time import monotonic
 
-MAX_SOURCE_BYTES = 256 * 1024 * 1024
+from .destination_migration import copy_destinations
+from .health_migration import copy_health
+from .extra_migration import copy_extra
+from .security_migration import copy_security
+
+MAX_SOURCE_BYTES = 1024 * 1024 * 1024
 MAX_EXPORT_BYTES = 16 * 1024 * 1024
 MAX_TRAFFIC_ROWS = 1_000_000
-MAX_PERFORMANCE_ROWS = 1440
+MAX_PERFORMANCE_ROWS = 2160
 FORMAT_VERSION = 1
 TRAFFIC_COLUMNS = ("hour", "kind", "source", "label", "rx", "tx")
 
@@ -50,7 +55,7 @@ def traffic_rows(path):
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as source:
         source.execute("PRAGMA trusted_schema = OFF")
         source.execute("PRAGMA query_only = ON")
-        deadline = monotonic() + 30
+        deadline = monotonic() + 120
         source.set_progress_handler(lambda: monotonic() >= deadline, 1000)
         metadata = source.execute(
             "SELECT type FROM pragma_table_list WHERE schema = 'main' AND name = 'traffic'"
@@ -128,18 +133,55 @@ def migrate(output, bandwidth=None, security=None):
                     sampled_at REAL PRIMARY KEY NOT NULL, cpu REAL, ram REAL, swap REAL
                 ) WITHOUT ROWID
             """)
+            traffic_totals = [0, 0, 0]
             if bandwidth is not None:
+                def checked_rows(rows):
+                    for row in rows:
+                        traffic_totals[0] += 1
+                        traffic_totals[1] += row[4]
+                        traffic_totals[2] += row[5]
+                        yield row
                 with closing(traffic_rows(bandwidth)) as rows:
-                    target.executemany("INSERT INTO bandwidth_traffic VALUES (?, ?, ?, ?, ?, ?)", rows)
+                    target.executemany("INSERT INTO bandwidth_traffic VALUES (?, ?, ?, ?, ?, ?)", checked_rows(rows))
+                actual = [0, 0, 0]
+                for rx, tx in target.execute("SELECT rx,tx FROM bandwidth_traffic"):
+                    actual[0] += 1
+                    actual[1] += rx
+                    actual[2] += tx
+                if actual != traffic_totals:
+                    raise ValueError("Traffic count or byte totals changed during migration.")
             if security is not None:
                 target.executemany("INSERT INTO security_performance VALUES (?, ?, ?, ?)", performance_rows(security))
+            security_history = copy_security(security,target) if security is not None else None
+            destinations = copy_destinations(bandwidth,target) if bandwidth is not None else None
+            health = copy_health(bandwidth,target) if bandwidth is not None else {}
+            extra = copy_extra(bandwidth,target) if bandwidth is not None else {}
             summary = {
                 "format_version": FORMAT_VERSION,
+                "traffic_verified": bandwidth is not None,
+                "traffic_rx_bytes": traffic_totals[1] if bandwidth is not None else None,
+                "traffic_tx_bytes": traffic_totals[2] if bandwidth is not None else None,
+                "scope": "Traffic and performance only; other source tables are not imported.",
                 "bandwidth_rows": target.execute("SELECT count(*) FROM bandwidth_traffic").fetchone()[0],
                 "performance_rows": target.execute("SELECT count(*) FROM security_performance").fetchone()[0],
             }
+            if destinations is not None:
+                summary["destinations"] = destinations
+                summary["scope"] = "Traffic, app destinations and performance only; other source tables are not imported."
+            if health:
+                summary["health"] = health
+                summary["scope"] = "Traffic, available destinations, health and performance only; other source tables are not imported."
+            if extra:
+                summary["extra"] = extra
+                summary["scope"] = "Known bandwidth tables and supported performance history; unknown tables excluded."
+            if security_history is not None:
+                summary["security_history"] = security_history
+                summary["scope"] += " Security observations included."
             if target.execute("PRAGMA quick_check(1)").fetchone() != ("ok",):
                 raise ValueError("The new history database failed the SQLite integrity check.")
+
+        summary["source_bytes"] = sum(path.stat().st_size for path in inputs)
+        summary["imported_bytes"] = staged.stat().st_size
 
         # Both paths are on the same filesystem. The destination appears only after
         # validation and commit, and a concurrent import cannot replace it.

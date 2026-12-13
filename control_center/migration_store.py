@@ -23,12 +23,12 @@ class MigrationStore:
         return {source:{"active":self.path(source).is_file(),
                         "archived":self.path(source,True).is_file()} for source in SOURCES}
 
-    def import_upload(self, stream, length, source):
+    def import_upload(self, stream, length, source, expected_digest=None):
         target=self.path(source)
         if target.exists() or self.path(source,True).exists():
             raise FileExistsError("An import already exists for this source")
         with TemporaryDirectory(prefix=".import-",dir=self.directory) as work:
-            path=receive_upload(stream,length,source,work)
+            path=receive_upload(stream,length,source,work,expected_digest)
             return migrate(target, **{source:path})
 
     def toggle(self, source, restore=False):
