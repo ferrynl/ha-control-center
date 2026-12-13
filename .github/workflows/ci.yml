@@ -37,6 +37,7 @@ jobs:
       - run: docker build --pull -t control-center:test .
       - run: bash tests/container_acceptance.sh control-center:test
       - run: bash tests/installation_migration_acceptance.sh control-center:test
+      - run: bash tests/haos_bootstrap_acceptance.sh control-center:test
       - run: docker build --target smart-worker -t control-center-smart:test .
       - run: docker run --rm --network none --entrypoint /bin/sh control-center-smart:test -c 'test -x /usr/sbin/smartctl'
   workers:
