@@ -440,7 +440,7 @@ async function loadMigration(section) {
     const result=element("p");result.setAttribute("role","status");
     button.addEventListener("click",async()=>{
       if(!file.files.length){result.textContent="Select a backup first.";return;}
-      const selected=file.files[0], kind=source.value, max=kind==="bandwidth"?256*1024*1024:16*1024*1024;
+      const selected=file.files[0], kind=source.value, max=kind==="bandwidth"?1024*1024*1024:16*1024*1024;
       if(!selected.size||selected.size>max){result.textContent="File exceeds the supported size limit.";return;}
       approved=null;refreshActions();button.disabled=true;result.textContent="Validating backup…";
       try{
@@ -482,6 +482,34 @@ async function loadMigration(section) {
     restore.addEventListener("click",()=>operation("restore"));
     refreshActions();
     section.append(source,file,button,commit,rollback,restore,result,element("p","Imports cover supported traffic and performance history only."));
+    section.append(element("h3","Local migration (no download/upload)"),element("p","A source app must explicitly prepare a local snapshot first. Only supported traffic and performance history is imported in this version."));
+    const localStatus=element("p");localStatus.setAttribute("role","status");
+    const localTable=makeTable(["Source","Local snapshot","Size"]);
+    for(const key of ["bandwidth","security"]){
+      const entry=data.local_sources?.[key];
+      addRow(localTable.rows,[key,entry?.status||"unavailable",formatBytes(entry?.bytes)]);
+    }
+    const localPreview=element("button","Preview local snapshot");localPreview.type="button";
+    const localImport=element("button","Import local snapshot");localImport.type="button";localImport.disabled=true;
+    let localApproved=null;
+    source.addEventListener("change",()=>{localApproved=null;localImport.disabled=true;});
+    async function localOperation(action){
+      const kind=source.value;
+      if(action==="local-import"&&(localApproved!==kind||!window.confirm("Import the current local snapshot? Source apps remain unchanged.")))return;
+      localApproved=null;localPreview.disabled=localImport.disabled=true;
+      localStatus.textContent="Validating local snapshot…";
+      try{
+        const response=await fetch("api/migration/"+action+"/"+kind,{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":action},body:new Blob([])});
+        if(!response.ok)throw Error();
+        const payload=await response.json();states=payload.imports;refreshActions();
+        if(action==="local-preview"&&source.value===kind&&!states[kind]?.active&&!states[kind]?.archived)localApproved=kind;
+        localStatus.textContent=(action==="local-preview"?"Preview passed: ":"Import completed: ")+payload.bandwidth_rows+" traffic rows, "+payload.performance_rows+" performance rows.";
+      }catch{localStatus.textContent="Local snapshot unavailable or validation failed. Original data was not modified.";}
+      finally{localPreview.disabled=false;localImport.disabled=localApproved!==source.value;}
+    }
+    localPreview.addEventListener("click",()=>localOperation("local-preview"));
+    localImport.addEventListener("click",()=>localOperation("local-import"));
+    section.append(localTable.wrapper,localPreview,localImport,localStatus);
     const settingsFile=element("input");settingsFile.type="file";settingsFile.accept=".json";settingsFile.setAttribute("aria-label","Legacy settings JSON");
     const settingsButton=element("button","Preview settings");settingsButton.type="button";
     let reviewedSettings=null;

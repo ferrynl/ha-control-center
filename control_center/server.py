@@ -90,13 +90,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 self.connection.settimeout(15)
                 length=int(self.headers.get("Content-Length","0"))
-                if action in ("local-preview","local-import"):
-                if length != 0:
-                    raise ValueError("Unexpected body")
-                with open_source(source) as (stream, size):
-                    result = (preview_upload(stream,size,source,"/data/control-center") if action=="local-preview" else
-                              self.migration_store.import_upload(stream,size,source))
-            elif action=="preview":
+                if action=="preview":
                     result=preview_settings(self.rfile,length)
                 else:
                     if not 0<length<=65536:
@@ -133,7 +127,13 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self.connection.settimeout(15)
             length=int(self.headers.get("Content-Length","0"))
-            if action=="preview":
+            if action in ("local-preview","local-import"):
+                if length != 0:
+                    raise ValueError("Unexpected body")
+                with open_source(source) as (stream, size):
+                    result = (preview_upload(stream,size,source,"/data/control-center") if action=="local-preview" else
+                              self.migration_store.import_upload(stream,size,source))
+            elif action=="preview":
                 result=preview_upload(self.rfile,length,source,"/data/control-center")
             elif action=="import":
                 result=self.migration_store.import_upload(self.rfile,length,source)
