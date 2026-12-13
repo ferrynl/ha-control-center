@@ -5,14 +5,16 @@ import sqlite3
 
 from .backup_inventory import collect_backups
 from .storage_inventory import collect
+from .database_collector import collect as collect_databases
 
 LOGGER = logging.getLogger(__name__)
 REFRESH_SECONDS = 3600
 
 
 class StorageMonitor:
-    def __init__(self, history, collector=collect, backup_collector=collect_backups):
+    def __init__(self, history, collector=collect, backup_collector=collect_backups, database_history=None):
         self.history = history
+        self.database_history = database_history
         self.collector = collector
         self.backup_collector = backup_collector
         self.backups = {"status": "unavailable", "backups": [], "checked_at": None}
@@ -39,6 +41,11 @@ class StorageMonitor:
             LOGGER.warning("Storage history could not be written")
             history_status = "unavailable"
 
+        if self.database_history is not None:
+            try:
+                self.database_history.record(collect_databases(),now.date())
+            except (OSError, sqlite3.Error):
+                LOGGER.warning('Database measurements unavailable')
         self.snapshot = {
             **inventory,
             "checked_at": now.isoformat(timespec="seconds"),

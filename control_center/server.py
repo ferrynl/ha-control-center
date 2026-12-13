@@ -47,7 +47,7 @@ class Handler(BaseHTTPRequestHandler):
     performance = PerformanceMonitor()
     storage = StorageMonitor(StorageHistory(os.environ.get(
         "CONTROL_CENTER_HISTORY_PATH", "/data/storage-history.sqlite3"
-    )))
+    )), database_history=database_history)
 
     def do_POST(self):
         if self.client_address[0] != "172.30.32.2":

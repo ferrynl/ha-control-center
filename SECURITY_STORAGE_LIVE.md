@@ -1,0 +1,2 @@
+# Live evidence integration
+Own SQLite database files and sidecars are measured hourly when CC_SELF_SLUG is set to the actual installed add-on slug. No other app directories are exposed. A separate collector for other apps is still required. Trivy schema 2 report conversion validates the image ID and deduplicates findings; scanner execution, report publishing and running-image correlation are still required. The web service has no Docker socket access.
