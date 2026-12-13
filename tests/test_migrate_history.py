@@ -43,7 +43,17 @@ class HistoryMigrationTests(unittest.TestCase):
         self.security_export([{"sampled_at": 1797148800, "cpu": 0, "ram": None, "swap": 3}])
         originals = [path.read_bytes() for path in (self.bandwidth, self.security)]
         result = migrate(self.output, self.bandwidth, self.security)
-        self.assertEqual(result, {"format_version": 1, "bandwidth_rows": 1, "performance_rows": 1})
+        self.assertEqual(result, {
+            "format_version": 1,
+            "bandwidth_rows": 1,
+            "performance_rows": 1,
+            "traffic_verified": True,
+            "traffic_rx_bytes": 0,
+            "traffic_tx_bytes": 10,
+            "source_bytes": sum(len(raw) for raw in originals),
+            "imported_bytes": self.output.stat().st_size,
+            "scope": "Traffic and performance only; other source tables are not imported.",
+        })
         self.assertEqual([path.read_bytes() for path in (self.bandwidth, self.security)], originals)
         imported = read_import(self.output)
         self.assertEqual(imported["status"], "reported")
