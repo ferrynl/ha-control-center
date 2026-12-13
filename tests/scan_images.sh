@@ -10,7 +10,7 @@ for target in web smart-worker database-worker docker-worker cve-worker; do
   docker build --pull --target "$target" -t "$image" .
   # Scan exported image, not a mounted host Docker socket.
   docker save "$image" -o "$cache/image.tar"
-  if ! docker run --rm --mount "type=bind,src=$cache,dst=/scan" "$scanner" image \
+  if ! docker run --rm --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --env HOME=/scan --mount "type=bind,src=$cache,dst=/scan" "$scanner" image \
       --cache-dir /scan/db --input /scan/image.tar --scanners vuln \
       --severity HIGH,CRITICAL --exit-code 1 --timeout 5m; then
     failed=1
