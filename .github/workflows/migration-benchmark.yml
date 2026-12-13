@@ -1,0 +1,17 @@
+name: Migration benchmark
+on:
+  pull_request:
+    paths:
+      - 'control_center/*migration*.py'
+      - 'control_center/migrate_history.py'
+      - 'tests/benchmark_destination_migration.py'
+      - '.github/workflows/migration-benchmark.yml'
+permissions:
+  contents: read
+jobs:
+  large-migration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: PYTHONPATH=. python3 tests/benchmark_destination_migration.py --rows 2500000
