@@ -24,6 +24,7 @@ from .active_preferences import status as preference_status
 from .migration_upload import preview_upload
 from .migration_store import MigrationStore
 from .local_migration import open_source, availability
+from .migration_http import empty_request
 from .settings_migration import preview_settings
 from .settings_store import SettingsStore
 from .migration_inventory import inventory as migration_inventory, installed_sources, check_selection
@@ -156,8 +157,18 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         action, source = parts[3:]
-        if self.headers.get("X-CC-Migration") != action or self.headers.get("Content-Type") != "application/octet-stream" or self.headers.get("Transfer-Encoding"):
-            self.send_error(400)
+        if self.headers.get("X-CC-Migration") != action or self.headers.get("Content-Type") != "application/octet-stream":
+            self.close_connection = True
+            self.send_error(400,"Invalid migration headers")
+            return
+        if action in ("local-preview","local-import","rollback","restore"):
+            if not empty_request(self):
+                self.close_connection = True
+                self.send_error(400,"Invalid empty migration body")
+                return
+        elif self.headers.get("Transfer-Encoding"):
+            self.close_connection = True
+            self.send_error(400,"Invalid upload framing")
             return
         if not self.migration_lock.acquire(blocking=False):
             self.send_error(409)
@@ -192,8 +203,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length",str(len(body)))
             self.end_headers()
             self.wfile.write(body)
-        except (OSError,ValueError,sqlite3.Error,RecursionError):
-            self.send_error(400,"Migration operation failed; check format, space and existing imports")
+        except (OSError,ValueError,sqlite3.Error,RecursionError) as error:
+            reason = "Snapshot missing" if isinstance(error,FileNotFoundError) else "Snapshot permission denied" if isinstance(error,PermissionError) else "Database validation failed" if isinstance(error,sqlite3.Error) else "Snapshot validation or staging failed"
+            print("Migration operation failed:", action, source, type(error).__name__, flush=True)
+            self.send_error(400,reason)
         finally:
             self.migration_lock.release()
 
