@@ -1,19 +1,187 @@
 "use strict";
-async function load(){
-  const target=document.getElementById("modules"), nav=document.getElementById("navigation");
-  try{
-    const response=await fetch("api/overview",{cache:"no-store"});
-    if(!response.ok)throw Error();
-    const data=await response.json();
-    document.getElementById("version").textContent=data.version;
-    target.replaceChildren();nav.replaceChildren();
-    for(const module of data.modules){
-      const section=document.createElement("section");section.id="module-"+module.key;
-      const title=document.createElement("h2");title.textContent=module.label;
-      const status=document.createElement("p");status.textContent=module.status.replaceAll("_"," ");
-      section.append(title,status);target.append(section);
-      const link=document.createElement("a");link.href="#"+section.id;link.textContent=module.label;nav.append(link);
-    }
-  }catch{target.textContent="Module inventory unavailable";}
+
+function element(tag, label) {
+  const node = document.createElement(tag);
+  if (label !== undefined) node.textContent = label;
+  return node;
 }
+
+async function getJSON(path) {
+  const response = await fetch(path, {cache: "no-store"});
+  if (!response.ok) throw new Error("Request failed");
+  return response.json();
+}
+
+function formatBytes(bytes) {
+  if (bytes === null) return "Unavailable";
+  const units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"];
+  let unit = 0;
+  while (bytes >= 1024 && unit < units.length - 1) {
+    bytes /= 1024;
+    unit++;
+  }
+  return new Intl.NumberFormat(undefined, {maximumFractionDigits: 2}).format(bytes) + " " + units[unit];
+}
+
+function makeTable(headers) {
+  const wrapper = element("div");
+  wrapper.className = "table-scroll";
+  const table = element("table");
+  const header = table.createTHead().insertRow();
+  for (const label of headers) {
+    const cell = element("th", label);
+    cell.scope = "col";
+    header.append(cell);
+  }
+  wrapper.append(table);
+  return {wrapper, rows: table.createTBody()};
+}
+
+function addRow(rows, cells) {
+  const row = rows.insertRow();
+  for (const value of cells) {
+    const cell = row.insertCell();
+    if (typeof value === "string") cell.textContent = value;
+    else cell.append(value);
+  }
+}
+
+function storageCells(app) {
+  const total = formatBytes(app.reported_bytes);
+  return [
+    formatBytes(app.data_bytes),
+    formatBytes(app.config_bytes),
+    app.coverage === "partial" ? "≥ " + total : total,
+    app.coverage,
+  ];
+}
+
+function plotHistory(samples) {
+  const chart = element("canvas");
+  chart.width = 720;
+  chart.height = 184;
+  chart.setAttribute("role", "img");
+  chart.setAttribute("aria-label", "Daily reported storage. Hollow points are incomplete measurements.");
+  const pen = chart.getContext("2d");
+  if (!pen) return chart;
+
+  const start = Date.parse(samples[0].day);
+  const end = Date.parse(samples.at(-1).day);
+  const maximum = Math.max(1, ...samples.map(sample => sample.reported_bytes));
+  const baseline = 155;
+  pen.strokeStyle = "#8194a8";
+  pen.strokeRect(48, 21, 652, baseline - 21);
+  pen.fillStyle = "#405669";
+  pen.fillText(formatBytes(maximum), 48, 16);
+  pen.fillText(samples[0].day, 48, 174);
+  if (start !== end) pen.fillText(samples.at(-1).day, 636, 174);
+
+  let previous;
+  for (const sample of samples) {
+    const day = Date.parse(sample.day);
+    const x = start === end ? 374 : 48 + 652 * (day - start) / (end - start);
+    const y = baseline - 134 * sample.reported_bytes / maximum;
+    const complete = sample.coverage === "complete";
+    pen.strokeStyle = "#125b95";
+    if (complete && previous?.complete && day - previous.day === 86400000) {
+      pen.beginPath();
+      pen.moveTo(previous.x, previous.y);
+      pen.lineTo(x, y);
+      pen.stroke();
+    }
+    pen.beginPath();
+    pen.arc(x, y, 4, 0, 2 * Math.PI);
+    pen.fillStyle = complete ? "#125b95" : "#ffffff";
+    pen.fill();
+    pen.stroke();
+    previous = {day, x, y, complete};
+  }
+  return chart;
+}
+
+async function loadHistory(panel, app) {
+  const heading = element("h3", app.name + " storage history");
+  panel.replaceChildren(heading, element("p", "Loading history…"));
+  try {
+    const {daily} = await getJSON("api/storage/history/" + encodeURIComponent(app.slug));
+    if (panel.firstChild !== heading) return;
+    if (!daily.length) {
+      panel.replaceChildren(heading, element("p", "No daily measurements yet."));
+      return;
+    }
+    const note = element("p", "Up to 90 days in UTC. Hollow points show partial measurements.");
+    const table = makeTable(["Date (UTC)", "Data", "Configuration", "Reported total", "Coverage"]);
+    for (const sample of daily.slice().reverse()) {
+      addRow(table.rows, [sample.day, ...storageCells(sample)]);
+    }
+    const details = element("details");
+    details.append(element("summary", "Show daily measurements"), table.wrapper);
+    panel.replaceChildren(heading, note, plotHistory(daily), details);
+  } catch {
+    if (panel.firstChild === heading) {
+      panel.replaceChildren(heading, element("p", "Storage history is unavailable."));
+    }
+  }
+}
+
+async function loadStorage(section) {
+  try {
+    const inventory = await getJSON("api/storage");
+    if (inventory.checked_at) {
+      section.append(element("p", "Checked " + new Date(inventory.checked_at).toLocaleString()));
+    }
+    const measured = inventory.apps.some(app => app.reported_bytes !== null);
+    if (!measured) section.append(element("p", "Supervisor app sizes are unavailable."));
+    if (inventory.history_status === "unavailable") {
+      section.append(element("p", "New measurements could not be saved to storage history."));
+    }
+    if (!inventory.apps.length) return;
+
+    section.append(element("p", "Reported totals cover app data and configuration. Database and image sizes require separate measurements."));
+    const table = makeTable(["App", "Data", "Configuration", "Reported total", "Coverage"]);
+    const history = element("div");
+    history.setAttribute("aria-live", "polite");
+    const views = new Map();
+    for (const app of inventory.apps) {
+      const button = element("button", app.name);
+      button.type = "button";
+      button.setAttribute("aria-pressed", "false");
+      button.addEventListener("click", () => select(app));
+      views.set(app.slug, button);
+      addRow(table.rows, [button, ...storageCells(app)]);
+    }
+    function select(app) {
+      for (const [slug, button] of views) button.setAttribute("aria-pressed", String(slug === app.slug));
+      loadHistory(history, app);
+    }
+    section.append(table.wrapper, history);
+    select(inventory.apps[0]);
+  } catch {
+    section.append(element("p", "Storage inventory is unavailable."));
+  }
+}
+
+async function load() {
+  const target = document.getElementById("modules");
+  const nav = document.getElementById("navigation");
+  try {
+    const data = await getJSON("api/overview");
+    document.getElementById("version").textContent = data.version;
+    target.replaceChildren();
+    nav.replaceChildren();
+    for (const module of data.modules) {
+      const section = element("section");
+      section.id = "module-" + module.key;
+      section.append(element("h2", module.label), element("p", module.status.replaceAll("_", " ")));
+      target.append(section);
+      const link = element("a", module.label);
+      link.href = "#" + section.id;
+      nav.append(link);
+      if (module.key === "storage") loadStorage(section);
+    }
+  } catch {
+    target.textContent = "Module inventory unavailable";
+  }
+}
+
 load();

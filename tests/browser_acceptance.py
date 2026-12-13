@@ -6,8 +6,21 @@ def route(request):
     name = request.request.url.split("http://cc.test/",1)[-1]
     if name == "api/overview":
         request.fulfill(json={"version":"0.2.0-beta.6","modules":[
-            {"key":"storage","label":"Storage & SMART","status":"not_connected"},
+            {"key":"storage","label":"Storage & SMART","status":"partial"},
             {"key":"network","label":"Network & devices","status":"unavailable"}]})
+    elif name == "api/storage":
+        request.fulfill(json={"status": "partial", "history_status": "available",
+            "checked_at": "2026-12-13T08:03:00+00:00", "apps": [
+                {"slug": "one", "name": "First app", "coverage": "partial",
+                 "data_bytes": 2048, "config_bytes": None, "reported_bytes": 2048},
+                {"slug": "two", "name": "Second app", "coverage": "unavailable",
+                 "data_bytes": None, "config_bytes": None, "reported_bytes": None}]})
+    elif name == "api/storage/history/one":
+        request.fulfill(json={"daily": [
+            {"day": "2026-12-13", "coverage": "partial", "data_bytes": 2048,
+             "config_bytes": None, "reported_bytes": 2048}]})
+    elif name == "api/storage/history/two":
+        request.fulfill(json={"daily": []})
     elif name in ("","app.js","style.css"):
         request.fulfill(path=ROOT/(name or "index.html"))
     else:
@@ -20,7 +33,14 @@ with sync_playwright() as p:
         page.on("pageerror",lambda e: errors.append(str(e)))
         page.route("http://cc.test/**",route)
         page.goto("http://cc.test/")
-        page.locator("#module-storage").get_by_text("not connected",exact=True).wait_for()
+        storage = page.locator("#module-storage")
+        storage.get_by_role("img", name="Daily reported storage", exact=False).wait_for()
+        assert storage.get_by_role("row", name="First app", exact=False).get_by_text("≥ 2 KiB").is_visible()
+        storage.get_by_role("button", name="Second app").click()
+        storage.get_by_text("No daily measurements yet.").wait_for()
+        storage.get_by_role("button", name="First app").click()
+        storage.get_by_text("Show daily measurements").click()
+        assert storage.get_by_text("2026-12-13", exact=True).is_visible()
         assert page.locator("#module-network").get_by_text("unavailable",exact=True).is_visible()
         assert page.locator("#version").inner_text()=="0.2.0-beta.6"
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
