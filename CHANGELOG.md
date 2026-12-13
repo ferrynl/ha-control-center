@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0-beta.14
+
+- Preserve HA-Bandwidth's legitimate unknown-port sentinel (-1) for destinations without a decoded transport port, including fragmented packets.
+- Keep strict protocol, port and nonnegative byte-counter validation; add regression tests.
+
 ## 0.2.0-beta.13
 
 - Report the exact allowlisted migration validation failure in JSON and logs; redact unexpected exception text.
