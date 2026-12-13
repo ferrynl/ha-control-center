@@ -8,3 +8,5 @@ td button { font: inherit; color: #125b95; background: #edf5fd; border: 1px soli
 td button[aria-pressed="true"] { border-color: #125b95; }
 canvas { display: block; max-width: 100%; height: auto; margin-bottom: .75rem; }
 summary { cursor: pointer; }
+
+.imported-history { grid-column: 1 / -1; min-width: 0; }

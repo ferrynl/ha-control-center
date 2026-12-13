@@ -7,7 +7,14 @@ def route(request):
     if name == "api/overview":
         request.fulfill(json={"version":"0.2.0-beta.6","modules":[
             {"key":"storage","label":"Storage & SMART","status":"partial"},
-            {"key":"network","label":"Network & devices","status":"unavailable"}]})
+            {"key":"network","label":"Network & devices","status":"unavailable"},
+            {"key":"bandwidth","label":"Traffic & bandwidth","status":"not_connected"},
+            {"key":"performance","label":"Performance","status":"not_connected"}]})
+    elif name == "api/imported-history":
+        request.fulfill(json={"status": "reported",
+            "bandwidth": [{"hour": "2026-10-25T02", "kind": "host", "source": "eth0",
+                           "label": "Host", "rx": 0, "tx": 128}],
+            "performance": [{"sampled_at": 1797148800, "cpu": 0, "ram": None, "swap": 3}]})
     elif name == "api/storage":
         request.fulfill(json={"status": "partial", "history_status": "available",
             "checked_at": "2026-12-13T08:03:00+00:00", "apps": [
@@ -41,6 +48,8 @@ with sync_playwright() as p:
         storage.get_by_role("button", name="First app").click()
         storage.get_by_text("Show daily measurements").click()
         assert storage.get_by_text("2026-12-13", exact=True).is_visible()
+        page.locator("#module-bandwidth").get_by_text("2026-10-25T02", exact=True).wait_for()
+        assert page.locator("#module-performance").get_by_text("0%", exact=True).is_visible()
         assert page.locator("#module-network").get_by_text("unavailable",exact=True).is_visible()
         assert page.locator("#version").inner_text()=="0.2.0-beta.6"
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
