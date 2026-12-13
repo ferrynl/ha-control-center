@@ -12,6 +12,7 @@ from .imported_history import read_import
 from .modules import overview
 from .migration_upload import preview_upload
 from .migration_store import MigrationStore
+from .settings_migration import preview_settings
 from .migration_inventory import inventory as migration_inventory
 from .performance import PerformanceMonitor
 from .runtime_security import collect as runtime_security
@@ -35,6 +36,28 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.client_address[0] != "172.30.32.2":
             self.send_error(403)
+            return
+        if self.path == "/api/migration/settings/preview":
+            if self.headers.get("X-CC-Migration") != "settings-preview" or self.headers.get("Content-Type") != "application/octet-stream" or self.headers.get("Transfer-Encoding"):
+                self.send_error(400)
+                return
+            if not self.migration_lock.acquire(blocking=False):
+                self.send_error(409)
+                return
+            try:
+                self.connection.settimeout(15)
+                body=self.encode_json(preview_settings(self.rfile,int(self.headers.get("Content-Length","0"))))
+                self.send_response(200)
+                self.send_header("Content-Type","application/json")
+                self.send_header("Cache-Control","no-store")
+                self.send_header("X-Content-Type-Options","nosniff")
+                self.send_header("Content-Length",str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            except (OSError,ValueError,RecursionError):
+                self.send_error(400,"Settings preview failed")
+            finally:
+                self.migration_lock.release()
             return
         parts=self.path.split("/")
         if len(parts)!=5 or parts[:3]!=["","api","migration"] or parts[3] not in ("preview","import","rollback","restore") or parts[4] not in ("bandwidth","security"):

@@ -441,7 +441,24 @@ async function loadMigration(section) {
     rollback.addEventListener("click",()=>operation("rollback"));
     restore.addEventListener("click",()=>operation("restore"));
     refreshActions();
-    section.append(source,file,button,commit,rollback,restore,result,element("p","Imports cover supported traffic and performance history only. Settings transfer is not yet available."));
+    section.append(source,file,button,commit,rollback,restore,result,element("p","Imports cover supported traffic and performance history only."));
+    const settingsFile=element("input");settingsFile.type="file";settingsFile.accept=".json";settingsFile.setAttribute("aria-label","Legacy settings JSON");
+    const settingsButton=element("button","Preview settings");settingsButton.type="button";
+    const settingsResult=element("div");settingsResult.setAttribute("aria-live","polite");
+    section.append(element("h3","Settings migration preview"),element("p","Only supported non-secret preferences are shown. Credentials and endpoints must be configured locally. Nothing is applied."),settingsFile,settingsButton,settingsResult);
+    settingsButton.addEventListener("click",async()=>{
+      const selected=settingsFile.files[0];
+      if(!selected||!selected.size||selected.size>65536){settingsResult.textContent="Select a JSON file up to 64 KiB.";return;}
+      settingsButton.disabled=true;
+      try{
+        const response=await fetch("api/migration/settings/preview",{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":"settings-preview"},body:selected});
+        if(!response.ok)throw Error();
+        const data=await response.json(),table=makeTable(["Preference","Value"]);
+        for(const [key,value] of Object.entries(data.settings))addRow(table.rows,[key,String(value)]);
+        settingsResult.replaceChildren(table.wrapper,element("p","Reconfigure locally: "+(data.reconfigure.join(", ")||"None detected")),element("p","Invalid preferences: "+data.invalid.length+" · Unsupported fields: "+data.unsupported_count));
+      }catch{settingsResult.textContent="Settings preview failed.";}
+      finally{settingsButton.disabled=false;settingsFile.value="";}
+    });
   } catch {
     section.append(element("p","Source detection unavailable."));
   }

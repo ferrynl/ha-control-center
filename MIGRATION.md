@@ -30,3 +30,7 @@ Settings · Migration accepts one offline HA Bandwidth SQLite backup (up to 256 
 ## Import, rollback and restore
 
 After a successful dashboard preview, explicitly confirm import. Each source is stored in its own validated SQLite database under the private app data directory. Imports coexist and survive restart; an existing active or archived import is never overwritten. Rollback archives a selected import without deleting its bytes; restore makes it visible again. This affects imported history only, not the live measurements or the original apps. Settings, additional historical tables and HAOS validation remain open.
+
+## Settings preview
+
+The migration panel accepts a legacy JSON settings object up to 64 KiB. Only explicitly allowlisted typed preferences are returned. Network endpoints and credentials are never echoed or persisted by this preview; they must be configured locally. Unknown fields are counted, not copied. The preview does not apply preferences or start duplicate collectors. Actual settings integration remains open.
