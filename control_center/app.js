@@ -539,6 +539,7 @@ async function loadMigration(section) {
         if(payload.traffic_verified)localStatus.textContent+=" · Traffic totals verified: "+formatBytes(payload.traffic_rx_bytes)+" download / "+formatBytes(payload.traffic_tx_bytes)+" upload.";
         localStatus.textContent+=" Source: "+formatBytes(payload.source_bytes)+" · imported: "+formatBytes(payload.imported_bytes)+". "+payload.scope;
         if(payload.destinations?.verified)localStatus.textContent+=" · Destinations verified: "+payload.destinations.rows+" rows.";
+        if(payload.security_history?.verified)localStatus.textContent+=" · Security observations: "+payload.security_history.rows+" verified rows.";
         for(const [name,report] of Object.entries(payload.extra||{}))localStatus.textContent+=" · "+name+": "+report.rows+" verified rows.";
         for(const [name,report] of Object.entries(payload.health||{}))localStatus.textContent+=" · "+name+": "+report.rows+" verified rows, "+formatBytes(report.raw_payload_bytes)+" → "+formatBytes(report.stored_payload_bytes)+" payload.";
       }catch{localStatus.textContent="Local snapshot unavailable or validation failed. Original data was not modified.";}
