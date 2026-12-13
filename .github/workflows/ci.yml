@@ -38,3 +38,21 @@ jobs:
       - run: bash tests/container_acceptance.sh control-center:test
       - run: docker build --target smart-worker -t control-center-smart:test .
       - run: docker run --rm --network none --entrypoint /bin/sh control-center-smart:test -c 'test -x /usr/sbin/smartctl'
+  workers:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        target: [database-worker, docker-worker, cve-worker]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build --pull --target "${{ matrix.target }}" -t cc-worker:test .
+      - run: docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges cc-worker:test --help
+      - if: matrix.target == 'cve-worker'
+        run: docker run --rm --network none --cap-drop ALL --entrypoint trivy cc-worker:test --version
+      - if: matrix.target == 'database-worker'
+        run: bash tests/database_worker_container.sh cc-worker:test
