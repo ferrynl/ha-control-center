@@ -13,6 +13,7 @@ from .modules import overview
 from .migration_upload import preview_upload
 from .migration_store import MigrationStore
 from .settings_migration import preview_settings
+from .settings_store import SettingsStore
 from .migration_inventory import inventory as migration_inventory
 from .performance import PerformanceMonitor
 from .runtime_security import collect as runtime_security
@@ -26,6 +27,7 @@ ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
 
 class Handler(BaseHTTPRequestHandler):
     migration_lock = Lock()
+    settings_store = SettingsStore('/data/control-center')
     migration_store = MigrationStore('/data/control-center')
     bandwidth = BandwidthMonitor()
     performance = PerformanceMonitor()
@@ -37,8 +39,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.client_address[0] != "172.30.32.2":
             self.send_error(403)
             return
-        if self.path == "/api/migration/settings/preview":
-            if self.headers.get("X-CC-Migration") != "settings-preview" or self.headers.get("Content-Type") != "application/octet-stream" or self.headers.get("Transfer-Encoding"):
+        if self.path in ("/api/migration/settings/preview", "/api/migration/settings/save"):
+            action = self.path.rsplit("/",1)[1]
+            if self.headers.get("X-CC-Migration") != "settings-"+action or self.headers.get("Content-Type") != "application/octet-stream" or self.headers.get("Transfer-Encoding"):
                 self.send_error(400)
                 return
             if not self.migration_lock.acquire(blocking=False):
@@ -46,7 +49,17 @@ class Handler(BaseHTTPRequestHandler):
                 return
             try:
                 self.connection.settimeout(15)
-                body=self.encode_json(preview_settings(self.rfile,int(self.headers.get("Content-Length","0"))))
+                length=int(self.headers.get("Content-Length","0"))
+                if action=="preview":
+                    result=preview_settings(self.rfile,length)
+                else:
+                    if not 0<length<=65536:
+                        raise ValueError("Invalid length")
+                    raw=self.rfile.read(length)
+                    if len(raw)!=length:
+                        raise ValueError("Incomplete body")
+                    result=self.settings_store.save(json.loads(raw))
+                body=self.encode_json(result)
                 self.send_response(200)
                 self.send_header("Content-Type","application/json")
                 self.send_header("Cache-Control","no-store")
@@ -125,6 +138,9 @@ class Handler(BaseHTTPRequestHandler):
             kind = "application/json"
         elif path == "/api/security":
             body = self.encode_json(runtime_security())
+            kind = "application/json"
+        elif path == "/api/migration/settings":
+            body = self.encode_json(self.settings_store.read())
             kind = "application/json"
         elif path == "/api/migration":
             body = self.encode_json({**migration_inventory(), "imports":self.migration_store.status()})

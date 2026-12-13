@@ -34,3 +34,5 @@ After a successful dashboard preview, explicitly confirm import. Each source is 
 ## Settings preview
 
 The migration panel accepts a legacy JSON settings object up to 64 KiB. Only explicitly allowlisted typed preferences are returned. Network endpoints and credentials are never echoed or persisted by this preview; they must be configured locally. Unknown fields are counted, not copied. The preview does not apply preferences or start duplicate collectors. Actual settings integration remains open.
+
+Reviewed non-secret settings can now be saved atomically to the private data directory. They survive restarts and are merged with previously saved preferences. They are staged preferences only: no collector is activated and no network endpoint or credential is copied. Runtime settings integration and secure local reconfiguration remain required.

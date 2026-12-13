@@ -444,16 +444,32 @@ async function loadMigration(section) {
     section.append(source,file,button,commit,rollback,restore,result,element("p","Imports cover supported traffic and performance history only."));
     const settingsFile=element("input");settingsFile.type="file";settingsFile.accept=".json";settingsFile.setAttribute("aria-label","Legacy settings JSON");
     const settingsButton=element("button","Preview settings");settingsButton.type="button";
+    let reviewedSettings=null;
+    const saveSettings=element("button","Save reviewed preferences");saveSettings.type="button";saveSettings.disabled=true;
     const settingsResult=element("div");settingsResult.setAttribute("aria-live","polite");
-    section.append(element("h3","Settings migration preview"),element("p","Only supported non-secret preferences are shown. Credentials and endpoints must be configured locally. Nothing is applied."),settingsFile,settingsButton,settingsResult);
+    section.append(element("h3","Settings migration preview"),element("p","Only supported non-secret preferences are shown. Credentials and endpoints must be configured locally. Nothing is applied."),settingsFile,settingsButton,saveSettings,settingsResult);
+    settingsFile.addEventListener("change",()=>{reviewedSettings=null;saveSettings.disabled=true;});
+    saveSettings.addEventListener("click",async()=>{
+      if(!reviewedSettings||!window.confirm("Save these preferences without activating collectors?"))return;
+      saveSettings.disabled=settingsButton.disabled=true;
+      try{
+        const response=await fetch("api/migration/settings/save",{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":"settings-save"},body:JSON.stringify(reviewedSettings)});
+        if(!response.ok)throw Error();
+        reviewedSettings=null;settingsResult.textContent="Preferences saved locally. Collectors remain unchanged.";
+      }catch{settingsResult.textContent="Save failed.";}
+      finally{settingsButton.disabled=false;saveSettings.disabled=!reviewedSettings;}
+    });
+    getJSON("api/migration/settings").then(data=>{if(data.status==="saved")section.append(element("p","Saved legacy preferences: "+Object.keys(data.settings).length+"; not activated."));}).catch(()=>{});
     settingsButton.addEventListener("click",async()=>{
       const selected=settingsFile.files[0];
       if(!selected||!selected.size||selected.size>65536){settingsResult.textContent="Select a JSON file up to 64 KiB.";return;}
-      settingsButton.disabled=true;
+      reviewedSettings=null;saveSettings.disabled=true;settingsButton.disabled=true;
       try{
         const response=await fetch("api/migration/settings/preview",{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":"settings-preview"},body:selected});
         if(!response.ok)throw Error();
         const data=await response.json(),table=makeTable(["Preference","Value"]);
+        reviewedSettings=Object.keys(data.settings).length?data.settings:null;
+        saveSettings.disabled=!reviewedSettings;
         for(const [key,value] of Object.entries(data.settings))addRow(table.rows,[key,String(value)]);
         settingsResult.replaceChildren(table.wrapper,element("p","Reconfigure locally: "+(data.reconfigure.join(", ")||"None detected")),element("p","Invalid preferences: "+data.invalid.length+" · Unsupported fields: "+data.unsupported_count));
       }catch{settingsResult.textContent="Settings preview failed.";}
