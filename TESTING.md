@@ -24,5 +24,7 @@ Storage collection starts with the server and refreshes hourly. History persists
 
 Build the optional collector with `docker build --target smart-worker -t control-center-smart .`. The collector is a separate process that reads eligible block devices visible to it. Its `--output` must point to a snapshot file in a worker-owned directory shared with the web container read-only. Add `--once` for one collection or leave the worker running for five-minute snapshots. Set `CONTROL_CENTER_SMART_SNAPSHOT` to the mounted file path inside the web container. The dashboard button refreshes the stored snapshot. Real HAOS device and directory permissions are part of hardware acceptance.
 
+- Full and partial Supervisor backups appear in a separate inventory. Tests verify archive sizes are never attributed to individual apps (#1).
+
 ## Remaining release gates
 Real SMART hardware access (#2); HAOS persistence and separate database-size evidence (#3); full network and security integration (#4, #5); migration and rollback (#6); image vulnerability scanning and real HAOS installation (#7). No release until required gates pass.

@@ -7,6 +7,7 @@ def route(request):
     if name == "api/overview":
         request.fulfill(json={"version":"0.2.0-beta.6","modules":[
             {"key":"storage","label":"Storage & SMART","status":"partial"},
+            {"key":"backups","label":"Backups","status":"reported"},
             {"key":"network","label":"Network & devices","status":"unavailable"},
             {"key":"bandwidth","label":"Traffic & bandwidth","status":"not_connected"},
             {"key":"performance","label":"Performance","status":"not_connected"}]})
@@ -15,6 +16,9 @@ def route(request):
             "bandwidth": [{"hour": "2026-10-25T02", "kind": "host", "source": "eth0",
                            "label": "Host", "rx": 0, "tx": 128}],
             "performance": [{"sampled_at": 1797148800, "cpu": 0, "ram": None, "swap": 3}]})
+    elif name == "api/backups":
+        request.fulfill(json={"status": "reported", "checked_at": "2026-12-13T08:03:00+00:00",
+            "backups": [{"date": "2026-12-12T08:00:00+00:00", "type": "full", "size_mb": 14136.2}]})
     elif name == "api/storage/smart":
         request.fulfill(json={"reason": "permission_denied", "worker_alive": True,
                              "binary_available": True, "device_count": 1, "sampled_at": 1797148800,
@@ -56,6 +60,10 @@ with sync_playwright() as p:
         assert storage.get_by_text("2026-12-13", exact=True).is_visible()
         page.locator("#module-bandwidth").get_by_text("2026-10-25T02", exact=True).wait_for()
         assert page.locator("#module-performance").get_by_text("0%", exact=True).is_visible()
+        backups = page.locator("#module-backups")
+        backups.get_by_role("columnheader", name="Whole backup size").wait_for()
+        assert backups.get_by_text("full", exact=True).is_visible()
+        assert storage.get_by_text("full", exact=True).count() == 0
         assert page.locator("#module-network").get_by_text("unavailable",exact=True).is_visible()
         assert page.locator("#version").inner_text()=="0.2.0-beta.6"
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

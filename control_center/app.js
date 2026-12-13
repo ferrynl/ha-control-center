@@ -161,6 +161,33 @@ async function loadStorage(section) {
   }
 }
 
+async function loadBackups(section) {
+  try {
+    const snapshot = await getJSON("api/backups");
+    if (snapshot.checked_at) {
+      section.append(element("p", "Checked " + new Date(snapshot.checked_at).toLocaleString()));
+    }
+    if (snapshot.status === "unavailable") {
+      section.append(element("p", "Supervisor backup data is unavailable."));
+      return;
+    }
+    if (!snapshot.backups.length) {
+      section.append(element("p", snapshot.status === "reported" ? "No backups reported." : "No usable backup records."));
+      return;
+    }
+
+    const number = new Intl.NumberFormat(undefined, {maximumFractionDigits: 2});
+    const table = makeTable(["Backup time", "Type", "Whole backup size"]);
+    for (const backup of snapshot.backups) {
+      const size = backup.size_mb === null ? "Unavailable" : number.format(backup.size_mb) + " MB";
+      addRow(table.rows, [new Date(backup.date).toLocaleString(), backup.type, size]);
+    }
+    section.append(table.wrapper);
+  } catch {
+    section.append(element("p", "Backup inventory is unavailable."));
+  }
+}
+
 async function loadSmart(section) {
   const panel = element("div");
   panel.className = "smart-diagnostics";
@@ -282,6 +309,7 @@ async function load() {
       const link = element("a", module.label);
       link.href = "#" + section.id;
       nav.append(link);
+      if (module.key === "backups") loadBackups(section);
       if (module.key === "storage") {
         loadStorage(section);
         loadSmart(section);

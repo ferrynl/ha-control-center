@@ -58,10 +58,14 @@ class StorageHistoryTests(unittest.TestCase):
     def test_monitor_reports_write_failure_without_losing_inventory(self):
         self.path.mkdir()
         inventory = {"status": "partial", "apps": [self.app(4)], "categories": {}}
-        monitor = StorageMonitor(self.history, collector=lambda: inventory)
+        monitor = StorageMonitor(
+            self.history, collector=lambda: inventory,
+            backup_collector=lambda: {"status": "reported", "backups": []},
+        )
         self.assertIsNone(monitor.snapshot["checked_at"])
         with self.assertLogs("control_center.storage_monitor", level="WARNING"):
             monitor.refresh()
         self.assertEqual(monitor.snapshot["apps"], inventory["apps"])
         self.assertEqual(monitor.snapshot["history_status"], "unavailable")
         self.assertIsNotNone(monitor.snapshot["checked_at"])
+        self.assertEqual(monitor.backups["status"], "reported")

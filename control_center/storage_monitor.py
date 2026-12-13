@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import logging
 import sqlite3
 
+from .backup_inventory import collect_backups
 from .storage_inventory import collect
 
 LOGGER = logging.getLogger(__name__)
@@ -10,9 +11,11 @@ REFRESH_SECONDS = 3600
 
 
 class StorageMonitor:
-    def __init__(self, history, collector=collect):
+    def __init__(self, history, collector=collect, backup_collector=collect_backups):
         self.history = history
         self.collector = collector
+        self.backup_collector = backup_collector
+        self.backups = {"status": "unavailable", "backups": [], "checked_at": None}
         self.snapshot = {
             "status": "unavailable",
             "apps": [],
@@ -41,6 +44,12 @@ class StorageMonitor:
             "checked_at": now.isoformat(timespec="seconds"),
             "history_status": history_status,
         }
+        try:
+            backups = self.backup_collector()
+        except (OSError, ValueError):
+            LOGGER.warning("Supervisor backup inventory failed")
+            backups = {"status": "unavailable", "backups": []}
+        self.backups = {**backups, "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
 
     def run(self, stop):
         while not stop.is_set():

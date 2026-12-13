@@ -32,10 +32,15 @@ class Handler(BaseHTTPRequestHandler):
             for module in modules:
                 if module["key"] == "storage":
                     module["status"] = self.storage.snapshot["status"]
+                elif module["key"] == "backups":
+                    module["status"] = self.storage.backups["status"]
             body = self.encode_json({"version": VERSION, "modules": modules})
             kind = "application/json"
         elif path == "/api/imported-history":
             body = self.encode_json(read_import(os.environ.get("CONTROL_CENTER_IMPORTED_HISTORY_PATH") or None))
+            kind = "application/json"
+        elif path == "/api/backups":
+            body = self.encode_json(self.storage.backups)
             kind = "application/json"
         elif path == "/api/storage/smart":
             body = self.encode_json(read_snapshot(os.environ.get("CONTROL_CENTER_SMART_SNAPSHOT") or None))
@@ -84,5 +89,5 @@ if __name__ == "__main__":
             server.serve_forever()
         finally:
             stop.set()
-            collector.join(8)
+            collector.join(12)
 
