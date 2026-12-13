@@ -1,4 +1,7 @@
 FROM python:3.13-alpine AS base
+RUN apk upgrade --no-cache \
+    && python -m pip uninstall --root-user-action=ignore -y pip \
+    && rm -rf /usr/local/lib/python3.13/ensurepip
 WORKDIR /app
 COPY control_center /app/control_center
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
@@ -7,7 +10,10 @@ RUN apk add --no-cache smartmontools
 ENTRYPOINT ["python", "-m", "control_center.smart_worker"]
 
 FROM base AS web
-RUN mkdir -p /data && chown 10001:10001 /data
-USER 10001:10001
+ARG CC_VERSION=0.2.0-beta.6
+ARG CC_HASS_ARCH
+LABEL io.hass.version="${CC_VERSION}" io.hass.type="app" io.hass.arch="${CC_HASS_ARCH}" \
+      org.opencontainers.image.source="https://github.com/ferrynl/ha-control-center"
+RUN mkdir -p /data /data/control-center && chown 10001:10001 /data/control-center
 EXPOSE 8099
-CMD ["python", "-m", "control_center.server"]
+CMD ["python", "-m", "control_center.start"]
