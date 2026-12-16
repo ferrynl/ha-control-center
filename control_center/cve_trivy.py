@@ -28,6 +28,15 @@ def normalize_finding(finding):
         "title": text(finding.get("title"), 240),
         "severity": severity if severity in SEVERITIES else "unknown",
     }
+    for field in ("target", "package_id", "purl", "source", "layer"):
+        value = text(finding.get(field), 240)
+        if value:
+            row[field] = value
+    files = finding.get("package_files")
+    if isinstance(files, list):
+        paths = list(dict.fromkeys(text(path, 240) for path in files[:3]))
+        if any(paths):
+            row["package_files"] = [path for path in paths if path]
     location = text(finding.get("file"), 240)
     if location:
         row["file"] = location
@@ -94,6 +103,11 @@ def convert(slug, digest, report):
             inventory_reported = True
             package_count += sum(bool(text(p.get("Name"), 240) and text(p.get("Version"), 160)) for p in packages)
         by_id = package_lines(packages or ())
+        package_records = {}
+        for package in packages or ():
+            identifier = package.get("ID")
+            if isinstance(identifier, str) and identifier:
+                package_records[identifier] = package if identifier not in package_records else {}
         vulnerabilities = result.get("Vulnerabilities")
         if vulnerabilities is None:
             continue
@@ -103,11 +117,21 @@ def convert(slug, digest, report):
             if not isinstance(raw, dict):
                 raise ValueError("Invalid finding")
             file, line = package_location(result, raw, by_id)
+            package_id = text(raw.get("PkgID"), 240)
+            pkg = package_records.get(package_id, {})
+            identifier = raw.get("PkgIdentifier") or pkg.get("Identifier")
+            source = raw.get("DataSource")
+            layer = raw.get("Layer") or pkg.get("Layer")
             finding = normalize_finding({
                 "id": raw.get("VulnerabilityID"), "package": raw.get("PkgName"),
                 "installed": raw.get("InstalledVersion"), "fixed": raw.get("FixedVersion"),
                 "title": raw.get("Title"), "severity": raw.get("Severity"),
                 "file": file, "line": line,
+                "target": result.get("Target"), "package_id": package_id,
+                "package_files": pkg.get("InstalledFiles"),
+                "purl": identifier.get("PURL") if isinstance(identifier, dict) else "",
+                "source": source.get("Name") if isinstance(source, dict) else "",
+                "layer": layer.get("Digest") if isinstance(layer, dict) else "",
             })
             key = finding_identity(finding)
             previous = findings.get(key)

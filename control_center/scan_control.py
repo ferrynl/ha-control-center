@@ -12,6 +12,7 @@ import struct
 from threading import Lock
 import time
 
+from . import VERSION
 from .evidence_io import SHARED_EVIDENCE_DIRECTORY
 
 SOCKET_NAME = "scan.sock"
@@ -116,7 +117,7 @@ class ScanJobs:
             return False
         self.state = {"state": "running", "started_at": self.clock(), "finished_at": None}
         with self.progress_lock:
-            self.progress = {"phase": "discovery", "visited": ["discovery"]}
+            self.progress = {"phase": "discovery", "visited": ["discovery"], "phase_started_at": self.clock()}
         self.active = self.executor.submit(self.scan, self.update_progress)
         return True
 
@@ -125,6 +126,8 @@ class ScanJobs:
             visited = self.progress["visited"]
             if phase not in visited:
                 self.progress["visited"] = [*visited, phase]
+            if phase != self.progress["phase"] or fields.get("active_app"):
+                self.progress["phase_started_at"] = self.clock()
             self.progress.update(phase=phase, **fields)
 
     def tick(self):
@@ -154,7 +157,7 @@ class ScanJobs:
     def response(self, command):
         accepted = command == b"start\n" and self.start()
         with self.progress_lock:
-            return {**self.state, "accepted": accepted, "progress": dict(self.progress)}
+            return {**self.state, "accepted": accepted, "worker_version": VERSION, "progress": dict(self.progress)}
 
 
 def serve(path, scan, refresh_inventory):

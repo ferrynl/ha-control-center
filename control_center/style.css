@@ -170,3 +170,10 @@ main{padding:24px clamp(16px,3vw,40px);min-width:0;width:100%}.page-header{displ
 .traffic-legend button[aria-pressed="false"]{opacity:.52}
 .traffic-plot.hide-rx :is(.traffic-fill,.traffic-line,.traffic-point).rx,
 .traffic-plot.hide-tx :is(.traffic-fill,.traffic-line,.traffic-point).tx{visibility:hidden}
+
+.scan-current-operation{font-weight:650;color:var(--text)}
+.finding-evidence[open]{width:min(24rem,70vw);white-space:normal;overflow-wrap:anywhere}
+.finding-evidence dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 9px}
+.finding-evidence dt{font-weight:650}
+.finding-evidence dd{margin:0}
+.finding-evidence ul{padding-inline-start:1.4rem}

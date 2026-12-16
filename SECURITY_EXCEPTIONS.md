@@ -13,3 +13,8 @@ Reviewed 13 December 2026: beta 7 is the same HAOS bootstrap and runtime impleme
 
 ## Beta 8 interface revision
 Bootstrap, HAOS wrapper, permissions and security gate unchanged; the changes concern browser layout and navigation only. Re-run all native and source security checks before release. Real HAOS acceptance remains required.
+
+
+## Code scanning alert 3
+
+The scanner finding remains accurate for the HAOS wrapper. The accepted-risk decision for CC-SEC-001 documents the exact wrapper and the residual risk. If the owner elects to close the alert under that decision, use **Won't fix** with a reference to CC-SEC-001. A future fully nonroot HAOS startup would require a Supervisor-supported way to provision private persistent storage on a fresh install.
