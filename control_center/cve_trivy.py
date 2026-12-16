@@ -1,27 +1,76 @@
-"""Convert explicit completed Trivy JSON reports into digest-bound evidence."""
-import json
+"""Convert completed Trivy reports into allowlisted, digest-bound evidence."""
 import re
+
 from .storage_inventory import valid_slug
 
-def convert(slug,digest,report):
-    if not valid_slug(slug) or not isinstance(digest,str) or not re.fullmatch(r"sha256:[a-f0-9]{64}",digest):
+SEVERITIES = ("critical", "high", "medium", "low", "unknown")
+DIGEST = re.compile(r"sha256:[a-f0-9]{64}")
+
+
+def text(value, limit):
+    if not isinstance(value, str):
+        return ""
+    return "".join(char for char in value[:limit] if char.isprintable()).strip()
+
+
+def normalize_finding(finding):
+    if not isinstance(finding, dict):
+        raise ValueError("Invalid finding")
+    identifier = text(finding.get("id"), 100)
+    if not identifier:
+        raise ValueError("Invalid advisory ID")
+    severity = text(finding.get("severity"), 20).lower()
+    return {
+        "id": identifier,
+        "package": text(finding.get("package"), 240),
+        "installed": text(finding.get("installed"), 160),
+        "fixed": text(finding.get("fixed"), 240),
+        "title": text(finding.get("title"), 240),
+        "severity": severity if severity in SEVERITIES else "unknown",
+    }
+
+
+def finding_identity(finding):
+    return finding["id"], finding["package"], finding["installed"]
+
+
+def convert(slug, digest, report):
+    if not valid_slug(slug) or not isinstance(digest, str) or not DIGEST.fullmatch(digest):
         raise ValueError("Invalid image identity")
-    if not isinstance(report,dict) or report.get("SchemaVersion")!=2 or not isinstance(report.get("Results"),list):
+    if not isinstance(report, dict) or report.get("SchemaVersion") != 2 or not isinstance(report.get("Results"), list) or not report["Results"]:
         raise ValueError("Incomplete report")
-    metadata=report.get("Metadata")
-    if not isinstance(metadata,dict) or metadata.get("ImageID")!=digest:
+    metadata = report.get("Metadata")
+    if not isinstance(metadata, dict) or metadata.get("ImageID") != digest:
         raise ValueError("Report image identity mismatch")
-    counts=dict.fromkeys(("critical","high","medium","low","unknown"),0)
-    seen=set()
+    findings = {}
     for result in report["Results"]:
-        if not isinstance(result,dict):raise ValueError("Invalid result")
-        findings=result.get("Vulnerabilities") or []
-        if not isinstance(findings,list):raise ValueError("Invalid findings")
-        for finding in findings:
-            if not isinstance(finding,dict) or not isinstance(finding.get("VulnerabilityID"),str):raise ValueError("Invalid finding")
-            identity=tuple(str(finding.get(k,"")) for k in ("VulnerabilityID","PkgName","InstalledVersion"))
-            if identity in seen:continue
-            seen.add(identity)
-            severity=str(finding.get("Severity","unknown")).lower()
-            counts[severity if severity in counts else "unknown"]+=1
-    return {"slug":slug,"digest":digest,"status":"completed","counts":counts}
+        if not isinstance(result, dict):
+            raise ValueError("Invalid result")
+        vulnerabilities = result.get("Vulnerabilities")
+        if vulnerabilities is None:
+            continue
+        if not isinstance(vulnerabilities, list):
+            raise ValueError("Invalid findings")
+        for raw in vulnerabilities:
+            if not isinstance(raw, dict):
+                raise ValueError("Invalid finding")
+            finding = normalize_finding({
+                "id": raw.get("VulnerabilityID"), "package": raw.get("PkgName"),
+                "installed": raw.get("InstalledVersion"), "fixed": raw.get("FixedVersion"),
+                "title": raw.get("Title"), "severity": raw.get("Severity"),
+            })
+            key = finding_identity(finding)
+            previous = findings.get(key)
+            if previous is None:
+                findings[key] = finding
+            else:
+                if SEVERITIES.index(finding["severity"]) < SEVERITIES.index(previous["severity"]):
+                    previous["severity"] = finding["severity"]
+                for field in ("title", "fixed"):
+                    if not previous[field]:
+                        previous[field] = finding[field]
+    counts = dict.fromkeys(SEVERITIES, 0)
+    for finding in findings.values():
+        counts[finding["severity"]] += 1
+    return {"slug": slug, "digest": digest, "status": "completed", "counts": counts,
+            "findings": list(findings.values())}

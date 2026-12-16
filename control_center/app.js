@@ -799,7 +799,170 @@ async function loadPerformance(section) {
   }
 }
 
+function vulnerabilitySearch(section) {
+  const panel=element("div");
+  panel.className="security-search";
+  panel.append(element("h2","Kwetsbaarheden zoeken"));
+  const form=element("form");
+  form.className="security-filters";
+  const input=element("input");
+  input.type="search";
+  input.maxLength=160;
+  input.placeholder="Bijv. CVE-2026-1234 openssl";
+  function labeled(label,control){
+    const wrapper=element("label",label);
+    control.setAttribute("aria-label",label);
+    wrapper.append(control);
+    return wrapper;
+  }
+  function options(select, choices){
+    select.replaceChildren(...choices.map(([value,label])=>{
+      const option=element("option",label);option.value=value;return option;
+    }));
+  }
+  const severity=element("select"), app=element("select"), fix=element("select"), sort=element("select");
+  const severities={critical:"Kritiek",high:"Hoog",medium:"Middel",low:"Laag",unknown:"Onbekend"};
+  options(severity,[["","Alle niveaus"],...Object.entries(severities)]);
+  options(app,[["","Alle apps"]]);
+  options(fix,[["","Alle bevindingen"],["available","Fix beschikbaar"],["missing","Geen fix gemeld"]]);
+  options(sort,[["severity","Ernst"],["advisory","Advies-ID"],["app","App"],["package","Pakket"]]);
+  const reset=element("button","Filters wissen");reset.type="reset";
+  form.append(labeled("CVE, app of pakket",input),labeled("Ernst",severity),labeled("App",app),
+    labeled("Fix",fix),labeled("Sortering",sort),reset);
+
+  const status=element("p");
+  status.setAttribute("role","status");
+  const result=element("div");
+  const pager=element("div");
+  pager.className="security-page";
+  const previous=element("button","Vorige"), next=element("button","Volgende"), pageLabel=element("span");
+  previous.type=next.type="button";
+  pager.append(previous,pageLabel,next);
+  pager.hidden=true;
+  const coverage=element("details");
+  coverage.className="security-coverage";
+  const coverageLabel=element("summary","Scandekking");
+  const coverageBody=element("div");
+  coverage.append(coverageLabel,coverageBody);
+  panel.append(form,status,result,pager,coverage);
+  section.append(panel);
+
+  let timer, pending, sequence=0, page=1;
+  function showCoverage(data){
+    const verified=data.coverage.filter(row=>row.identity==="matched"&&row.counts).length;
+    coverageLabel.textContent="Scandekking · "+verified+" van "+data.coverage.length+" apps met gekoppelde scan";
+    const nodes=[];
+    if(data.sampled_at){
+      const timestamp=new Date(data.sampled_at*1000);
+      nodes.push(element("p","Laatste scannersnapshot: "+timestamp.toLocaleString("nl-NL")));
+    }
+    const table=makeTable(["App","Bewijs","Bevindingen","Details"]);
+    const identityLabels={identity_unavailable:"Image-ID niet beschikbaar",identity_mismatch:"Image gewijzigd",unscanned:"Nog geen scan"};
+    for(const row of data.coverage){
+      const label=identityLabels[row.identity]||(row.counts?"Scan gekoppeld":"Scan mislukt of onvolledig");
+      const total=row.counts?Object.values(row.counts).reduce((sum,value)=>sum+value,0):null;
+      addRow(table.rows,[row.slug,label,total===null?"—":String(total),row.details_available?"Beschikbaar":"Niet beschikbaar"]);
+    }
+    if(data.coverage.length)nodes.push(table.wrapper);
+    else nodes.push(element("p","Geen apps met beschikbare scangegevens."));
+    coverageBody.replaceChildren(...nodes);
+  }
+  function showResults(data){
+    const choices=[["","Alle apps"],...data.coverage.map(row=>[row.slug,row.slug])];
+    const selected=app.value;
+    if(selected&&!choices.some(([key])=>key===selected))choices.push([selected,selected]);
+    options(app,[...new Map(choices)]);
+    app.value=selected;
+    showCoverage(data);
+    const pages=Math.max(1,Math.ceil(data.total/data.page_size));
+    pager.hidden=pages<=1;
+    previous.disabled=page<=1;
+    next.disabled=page>=pages;
+    pageLabel.textContent="Pagina "+page+" van "+pages;
+    result.replaceChildren();
+
+    const available=data.apps_with_details.length;
+    const scannedApp=data.coverage.find(row=>row.slug===selected);
+    const sourceMessages={
+      not_configured:"Sluit de CVE-worker aan om de resultaten te doorzoeken.",
+      stale:"De CVE-snapshot is verlopen. Wacht op een nieuwe scan.",
+      unavailable:"Er zijn geen actuele scangegevens beschikbaar.",
+    };
+    if(sourceMessages[data.status]){
+      status.textContent=sourceMessages[data.status];
+      return;
+    }
+    if(!available||(selected&&scannedApp&&!scannedApp.details_available)){
+      status.textContent="Geen doorzoekbare details voor deze selectie. Bekijk de scandekking.";
+      return;
+    }
+    const coverageNote=data.coverage.some(row=>!row.details_available)?" · Details voor "+available+" van "+data.coverage.length+" apps.":"";
+    status.textContent=(data.total===0?"Geen bevindingen voor deze filters.":data.total+" "+(data.total===1?"bevinding":"bevindingen"))+coverageNote;
+    if(!data.findings.length)return;
+    const table=makeTable(["Advies-ID en titel","Ernst","App","Pakket","Geïnstalleerd","Fixversie"]);
+    table.wrapper.tabIndex=0;
+    table.wrapper.setAttribute("aria-label","Gevonden kwetsbaarheden");
+    for(const row of data.findings){
+      const advisory=element("span");
+      if(/^CVE-[0-9]{4}-[0-9]{4,}$/i.test(row.id)){
+        const link=element("a",row.id);
+        link.href="https://nvd.nist.gov/vuln/detail/"+row.id.toUpperCase();
+        link.target="_blank";
+        link.rel="noopener noreferrer";
+        advisory.append(link);
+      }else advisory.append(element("strong",row.id));
+      if(row.title)advisory.append(element("small",row.title));
+      advisory.className="security-advisory";
+      const badge=element("span",severities[row.severity]||"Onbekend");
+      badge.className="security-severity";
+      badge.dataset.severity=row.severity;
+      const appButton=element("button",row.app);appButton.type="button";
+      appButton.addEventListener("click",()=>{app.value=row.app;search(1);app.focus();});
+      addRow(table.rows,[advisory,badge,appButton,row.package||"—",row.installed||"—",row.fixed||"Geen fix gemeld"]);
+    }
+    result.append(table.wrapper);
+  }
+  async function search(targetPage){
+    if(!panel.isConnected)return;
+    clearTimeout(timer);
+    pending?.abort();
+    pending=new AbortController();
+    const request=++sequence;
+    page=targetPage;
+    status.textContent="Kwetsbaarheden laden…";
+    panel.setAttribute("aria-busy","true");
+    const params=new URLSearchParams({q:input.value,severity:severity.value,app:app.value,fix:fix.value,sort:sort.value,page});
+    try{
+      const response=await fetch("api/security/findings?"+params,{cache:"no-store",signal:pending.signal});
+      if(!response.ok)throw Error();
+      const data=await response.json();
+      if(request===sequence&&panel.isConnected)showResults(data);
+    }catch(error){
+      if(request===sequence&&panel.isConnected&&error.name!=="AbortError"){
+        status.textContent="Kwetsbaarheden konden niet worden geladen.";
+        result.replaceChildren();
+        pager.hidden=true;
+      }
+    }finally{
+      if(request===sequence)panel.removeAttribute("aria-busy");
+    }
+  }
+  form.addEventListener("submit",event=>{event.preventDefault();search(1);});
+  form.addEventListener("reset",()=>setTimeout(()=>{app.value="";search(1);},0));
+  for(const control of [severity,app,fix,sort])control.addEventListener("change",()=>search(1));
+  input.addEventListener("input",()=>{
+    clearTimeout(timer);
+    pending?.abort();
+    ++sequence;
+    timer=setTimeout(()=>search(1),200);
+  });
+  previous.addEventListener("click",()=>search(page-1));
+  next.addEventListener("click",()=>search(page+1));
+  search(1);
+}
+
 async function loadSecurity(section) {
+  vulnerabilitySearch(section);
   try {
     const data=await getJSON("api/security");
     section.append(element("p",data.scope));

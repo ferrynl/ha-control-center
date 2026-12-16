@@ -1,14 +1,12 @@
 """Read bounded, fresh Docker collector snapshots, never connect to its socket."""
 import json
 import time
-from pathlib import Path
+from .evidence_io import read_evidence
 
 def read_snapshot(path,now=None):
-    if not path:return {}
     try:
-        with Path(path).open("rb") as stream:
-            raw=stream.read(262145)
-        if len(raw)>262144:return {}
+        raw=read_evidence(path,"docker.json",262144)
+        if raw is None or len(raw)>262144:return {}
         data=json.loads(raw)
         if not isinstance(data,dict):return {}
         stamp=data.get("sampled_at")

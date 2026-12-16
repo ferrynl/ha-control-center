@@ -1,5 +1,9 @@
 # Home Control Center roadmap
 
+## Beta 19
+
+Security provides individual, searchable findings with severity, versions, fix information and scan coverage. Results require current scan evidence and matching running image identity. Validate the worker deployment and live snapshot coverage on actual HAOS in [#5](https://github.com/ferrynl/ha-control-center/issues/5).
+
 ## Beta 18
 
 Bandwidth adds direct app drill-down and IP-info from the imported cache or existing HA Bandwidth ingress. Browser fixtures cover all dashboard pages, including independent network and security source failures. Real HAOS collector and ingress acceptance remains open.
