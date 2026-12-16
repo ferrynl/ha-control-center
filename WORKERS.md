@@ -49,7 +49,7 @@ worker permissions and the resulting app coverage need verification on actual HA
 
 ## Start scans from Security checks
 
-Use the beta 20 CVE worker with `--control --output /evidence/cve.json`.
+Use the beta 21 CVE worker with `--control --output /evidence/cve.json`.
 Keep it running with the same Docker socket and evidence mount described above.
 For example, after provisioning the host evidence directory:
 
@@ -58,7 +58,7 @@ docker run -d --restart unless-stopped --name control-center-cve \
   --group-add "$(stat -c '%g' /var/run/docker.sock)" \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v "$EVIDENCE_DIR:/evidence" \
-  "ghcr.io/ferrynl/ha-control-center-cve-worker-$ARCH:0.2.0-beta.20" \
+  "ghcr.io/ferrynl/ha-control-center-cve-worker-$ARCH:0.2.0-beta.21" \
   --control --output /evidence/cve.json
 ```
 

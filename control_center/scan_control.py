@@ -47,7 +47,7 @@ def ask_worker(command):
             with connection.makefile("rb") as stream:
                 result = json.loads(stream.readline(2048))
                 if (not isinstance(result, dict) or result.get("state") not in
-                        ("idle", "running", "completed", "partial", "failed") or
+                        ("idle", "running", "completed", "partial", "failed", "no_apps") or
                         type(result.get("accepted")) is not bool):
                     raise ValueError("Invalid scan worker reply")
                 return result
