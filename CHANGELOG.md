@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.0-beta.19](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.19)
+
+- Search individual scan findings by advisory ID, app, package, version and title. Filter by severity and fix availability, sort and page through results.
+- Show coverage for running-image matches, unscanned apps and count-only snapshots. Stale and mismatched scans remain outside the results.
+- Publish separately verified native Docker and CVE worker images. Read service-owned worker snapshots from the existing HAOS read-only share or explicit mounts.
+
 ## [0.2.0-beta.18](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.18)
 
 - Show ASN, organization and domain for traffic IPs and destinations from the imported IP-info cache or live HA Bandwidth.

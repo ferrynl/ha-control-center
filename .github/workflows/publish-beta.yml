@@ -53,7 +53,7 @@ jobs:
       PLATFORM: ${{ matrix.platform }}
       SCANNER_URL: ${{ matrix.scanner }}
       SCANNER_SHA: ${{ matrix.scanner_sha }}
-      VERSION: 0.2.0-beta.18
+      VERSION: 0.2.0-beta.19
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,6 +69,13 @@ jobs:
           bash tests/container_acceptance.sh control-center:web
           bash tests/installation_migration_acceptance.sh control-center:web
           bash tests/haos_bootstrap_acceptance.sh control-center:beta
+          for worker in cve-worker docker-worker; do
+            docker build --pull --target "$worker" \
+              --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "control-center:$worker" .
+            test "$(docker image inspect --format '{{.Architecture}}' "control-center:$worker")" = "$PLATFORM"
+            docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges "control-center:$worker" --help
+          done
       - name: Scan the exact image for vulnerabilities
         run: |
           set -euo pipefail
@@ -76,22 +83,27 @@ jobs:
           curl --fail --silent --show-error --location --retry 2 "$SCANNER_URL" -o "$archive"
           printf '%s  %s\n' "$SCANNER_SHA" "$archive" | sha256sum --check
           tar -xzf "$archive" -C "$RUNNER_TEMP" trivy
-          "$RUNNER_TEMP/trivy" image --scanners vuln --severity HIGH,CRITICAL --format table control-center:beta
-          "$RUNNER_TEMP/trivy" image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 \
-            --skip-db-update control-center:beta
-      - name: Publish the tested beta image
+          for target in beta cve-worker docker-worker; do
+            "$RUNNER_TEMP/trivy" image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 \
+              --format table "control-center:$target"
+          done
+      - name: Publish the tested beta and worker images
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          image="ghcr.io/ferrynl/ha-control-center-$ARCH:$VERSION"
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          if docker buildx imagetools inspect "$image" >/dev/null 2>&1; then
-            echo "Refusing to overwrite an existing version for $ARCH" >&2
-            exit 1
-          fi
-          docker tag control-center:beta "$image"
-          docker push "$image" | tee "$RUNNER_TEMP/push.log"
-          digest="$(sed -nE 's/.*digest: (sha256:[0-9a-f]{64}).*/\1/p' "$RUNNER_TEMP/push.log")"
-          test -n "$digest"
-          printf '`%s` → `%s`\n' "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          for target in beta cve-worker docker-worker; do
+            suffix="$target-"
+            if [[ "$target" == beta ]]; then suffix=""; fi
+            image="ghcr.io/ferrynl/ha-control-center-$suffix$ARCH:$VERSION"
+            if docker buildx imagetools inspect "$image" >/dev/null 2>&1; then
+              echo "Refusing to overwrite an existing version for $target on $ARCH" >&2
+              exit 1
+            fi
+            docker tag "control-center:$target" "$image"
+            docker push "$image" | tee "$RUNNER_TEMP/push.log"
+            digest="$(sed -nE 's/.*digest: (sha256:[0-9a-f]{64}).*/\1/p' "$RUNNER_TEMP/push.log")"
+            test -n "$digest"
+            printf '`%s` → `%s`\n' "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          done

@@ -19,3 +19,30 @@ The Docker worker includes the image ID for running containers. Set both
 to see scan counts. A missing, ambiguous or different running image identity
 leaves counts unavailable. Restart the Docker worker on beta 16 to produce the
 new field. Actual HAOS worker deployment and permissions still require validation.
+
+## Searchable security findings from beta 19
+
+Run the CVE and Docker workers separately on the Home Assistant Docker host.
+The native worker images use the tags
+`ghcr.io/ferrynl/ha-control-center-cve-worker-{arch}:0.2.0-beta.19` and
+`ghcr.io/ferrynl/ha-control-center-docker-worker-{arch}:0.2.0-beta.19`.
+Use `amd64` or `aarch64` for `{arch}`, or build the corresponding Dockerfile
+targets from the release commit.
+
+On HAOS, mount the host directory that appears in Control Center as
+`/share/control-center-evidence` into both workers at `/evidence`. Provision
+that directory for UID/GID 10001 with mode 0750 or 0755. Set the Docker worker's
+output to `/evidence/docker.json` and the CVE worker's output to
+`/evidence/cve.json`. Both file owners must match Control Center's service UID,
+and group/world write access is rejected. Control Center uses its existing
+read-only share mapping. Explicit `CC_DOCKER_SNAPSHOT` and `CC_CVE_SNAPSHOT`
+paths take precedence in standalone deployments.
+
+The workers still need permission to access the host Docker socket. That
+permission is host-equivalent and belongs on the isolated workers only.
+Trivy needs vulnerability database access. A writable mount at
+`/tmp/trivy-cache` can preserve its cache across worker recreation.
+
+Run a new scan with the beta 19 CVE worker to populate searchable details.
+Older reports with totals remain visible in scan coverage. Scan execution,
+worker permissions and the resulting app coverage need verification on actual HAOS.
