@@ -1,15 +1,27 @@
-# Beta 6 integration roadmap
+# Home Control Center roadmap
+
+## Shipped in the experimental channel
+
+- The combined ingress dashboard covers traffic, network health, storage, backups, performance and local security. Beta 15 adds collector diagnostics and the imported Security Center observations.
+- Migration previews show supported table counts and exclusions. Beta 15 refreshes migration availability and clears reviewed settings on source changes.
+- Native AMD64 and ARM64 images and the experimental HA Apps listing are published and verified. See the [release notes](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.15) and [release evidence](RELEASE_EVIDENCE.md).
+
+## Remaining work
+
+| Area | Exit criteria |
+| --- | --- |
+| HAOS migration and cutover ([#36](https://github.com/ferrynl/ha-control-center/issues/36), [#6](https://github.com/ferrynl/ha-control-center/issues/6)) | Confirm saved and active settings, imported and live history across restart, rollback and restore, and a cutover without duplicate collectors. |
+| Large imports ([#26](https://github.com/ferrynl/ha-control-center/issues/26)) | Verify real input/table coverage and provide operator progress and cancellation. The synthetic 403 MB snapshot passed the local import and restore path. |
+| Live security ([#5](https://github.com/ferrynl/ha-control-center/issues/5), [#24](https://github.com/ferrynl/ha-control-center/issues/24)) | Verify running-image CVE correlation and worker deployment on HAOS. Complete safe export and historical diagnostics. |
+| Network ([#4](https://github.com/ferrynl/ha-control-center/issues/4), [#23](https://github.com/ferrynl/ha-control-center/issues/23)) | Validate devices, topology and live collector coverage; add persistent health history and direct ping. |
+| Storage and hardware ([#1](https://github.com/ferrynl/ha-control-center/issues/1), [#2](https://github.com/ferrynl/ha-control-center/issues/2), [#3](https://github.com/ferrynl/ha-control-center/issues/3)) | Verify app storage attribution, growth coverage and least-privilege SMART access on HAOS. |
+| Dashboard and repository quality ([#8](https://github.com/ferrynl/ha-control-center/issues/8), [#16](https://github.com/ferrynl/ha-control-center/issues/16)) | Complete HAOS display acceptance and verify repository security settings. |
+
+Before wider rollout, complete the real HAOS checks in #36 and the relevant worker and hardware acceptance. #7 tracks the completed experimental channel rollout.
 
 ## Source baselines
 - HA Bandwidth 0.30.6: ferrynl/ha-bandwidth@96e6e335b78fa1f2a7fe80739b79c8535a6181df
 - Security Center Pro 0.2.0-beta.5: ferrynl/Security-Center@6c880b80ee3d09983f7a37bb18cc98f77b7e3eef
-
-## Integration milestones
-1. Module contract, local dashboard shell, explicit unknown/disabled states and CI.
-2. Port network traffic, OpenWrt/Zyxel, NextDNS and device topology as isolated collectors.
-3. Port runtime security, CVE evidence, logs, performance, backup and SMART modules; preserve unprivileged ingress.
-4. Versioned migration from copies of existing SQLite and JSON histories; validate schema, integrity, counts, disk space and rollback before enabling writers.
-5. Native AMD64/ARM64 builds, dependency and image scans, browser/mobile tests, real HAOS validation, then opt-in test channel in ha-apps.
 
 ## Release constraints
 Never run duplicate MQTT discovery publishers or router probes by default. Never share raw credentials with the UI or exports. Do not mount Docker socket or raw disks into the web process. Keep upstream apps and Security Center Core intact. No migration or destructive action without explicit administrator initiation.

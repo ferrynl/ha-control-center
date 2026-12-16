@@ -1,3 +1,14 @@
 # Release evidence
 
-Native CI 49090213217 passed all ten jobs. Both native Trivy build logs resolved the same manifest digest: sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 (Trivy 0.77.0). Pin that tested manifest in the Dockerfile and scan each native image before promotion. Scan failures, including unavailable vulnerability databases, fail the workflow. No vulnerabilities are ignored. These checks cover built images, not the existing HAOS installation. The existing experimental HA-apps listing is not updated until the new images and installation are validated.
+## 0.2.0-beta.15
+
+- Tested source revision: `4d7e2875d7c676df5d126f0eed12095404fdc4ca`.
+- Foundation, Security First, CodeQL and Engineering Quality passed on this revision. Native HAOS image builds, acceptance and vulnerability scans passed before publication. [Publication workflow](https://github.com/ferrynl/ha-control-center/actions/runs/49734121077)
+- AMD64 image digest: `sha256:3b65aea99c359ed7cbc2fda1289f3ef76986873f519aff576364565107266164`.
+- ARM64 image digest: `sha256:cf321e160a3a0636949286f69abf2b602312c89dee1fe1dbba4d27fac58313e9`.
+- Both public images were verified by digest, architecture and version before the [experimental catalogue update](https://github.com/ferrynl/ha-apps/pull/125).
+- Beta 14 imports were confirmed on real HAOS. Beta 15 settings, restart, continuity and restore still require [HAOS acceptance](https://github.com/ferrynl/ha-control-center/issues/36).
+
+## Historical scanner evidence
+
+Native CI 49090213217 passed all ten jobs. Both native Trivy build logs resolved the same manifest digest: sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 (Trivy 0.77.0). Pin that tested manifest in the Dockerfile and scan each native image before promotion. Scan failures, including unavailable vulnerability databases, fail the workflow. No vulnerabilities are ignored. These checks cover built images, not the existing HAOS installation. That evidence predates the beta 15 catalogue update.
