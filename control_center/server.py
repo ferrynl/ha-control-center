@@ -15,7 +15,7 @@ from .imported_history import read_import
 from .modules import overview
 from .monitor_history import MonitorHistory, RETENTION_SECONDS
 from .database_history import DatabaseHistory
-from .cve_inventory import correlate, read as read_cves, search as search_cves
+from .cve_inventory import correlate, export_csv, read as read_cves, search as search_cves
 from .cve_trivy import SEVERITIES
 from .scan_control import ask_worker
 from .docker_storage import merge as merge_docker
@@ -287,17 +287,18 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/security/scan":
             body = self.encode_json(ask_worker("status"))
             kind = "application/json"
-        elif path == "/api/security/findings":
+        elif path in ("/api/security/findings", "/api/security/findings.csv"):
             try:
-                params = parse_qs(self.path.partition("?")[2], max_num_fields=6)
+                params = parse_qs(self.path.partition("?")[2], max_num_fields=261)
                 query = params.get("q", [""])[0]
                 severity = params.get("severity", [""])[0]
-                app = params.get("app", [""])[0]
+                apps = params.get("app", [])
                 fix = params.get("fix", [""])[0]
                 page = int(params.get("page", ["1"])[0])
                 sort = params.get("sort", ["severity"])[0]
                 if (len(query) > 160 or severity not in ("", *SEVERITIES) or
-                        (app and not valid_slug(app)) or fix not in ("", "available", "missing") or
+                        len(apps) > 256 or any(not valid_slug(app) for app in apps) or
+                        fix not in ("", "available", "missing") or
                         not 1 <= page <= 100000 or sort not in ("severity", "advisory", "app", "package")):
                     raise ValueError
             except ValueError:
@@ -305,7 +306,18 @@ class Handler(BaseHTTPRequestHandler):
                 return
             scan = correlate(read_cves(os.environ.get("CC_CVE_SNAPSHOT"), details=True),
                              read_docker(os.environ.get("CC_DOCKER_SNAPSHOT")))
-            body = self.encode_json(search_cves(scan, query, severity, app, fix, page, sort))
+            if path.endswith(".csv"):
+                body = export_csv(scan, query, severity, apps, fix, sort)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/csv; charset=utf-8")
+                self.send_header("Content-Disposition", 'attachment; filename="control-center-kwetsbaarheden.csv"')
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            body = self.encode_json(search_cves(scan, query, severity, fix=fix, page=page, sort=sort, apps=apps))
             kind = "application/json"
         elif path == "/api/security/cves":
             body = self.encode_json(correlate(

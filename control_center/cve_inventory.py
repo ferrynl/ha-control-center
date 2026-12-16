@@ -1,4 +1,6 @@
 """Normalize and search local, digest-matched scanner evidence."""
+import csv
+import io
 import json
 import time
 
@@ -92,7 +94,9 @@ def correlate(scan, inventory):
     return {**scan, "apps": rows, "scope": SCOPE}
 
 
-def search(scan, query="", severity="", app="", fix="", page=1, sort="severity"):
+def matching_findings(scan, query="", severity="", apps=(), fix="", sort="severity"):
+    """Read the same ordered, filtered result set for paging and CSV."""
+    allowed_apps = set(apps)
     terms = query.casefold().split()
     results = []
     available = []
@@ -107,7 +111,7 @@ def search(scan, query="", severity="", app="", fix="", page=1, sort="severity")
         if details is None:
             continue
         available.append(slug)
-        if app and slug != app:
+        if allowed_apps and slug not in allowed_apps:
             continue
         for item in details:
             if severity and item["severity"] != severity:
@@ -121,12 +125,38 @@ def search(scan, query="", severity="", app="", fix="", page=1, sort="severity")
              "app": lambda row: row["app"], "advisory": lambda row: row["id"],
              "package": lambda row: row["package"].casefold()}
     results.sort(key=lambda row: (order[sort](row), row["app"], row["id"], row["package"], row["installed"]))
+    return results, available, summaries
+
+
+def search(scan, query="", severity="", app="", fix="", page=1, sort="severity", *, apps=()):
+    results, available, summaries = matching_findings(
+        scan, query, severity, apps or ((app,) if app else ()), fix, sort,
+    )
     start = (page - 1) * PAGE_SIZE
     return {
         "status": scan["status"], "sampled_at": scan.get("sampled_at"), "page": page,
         "page_size": PAGE_SIZE, "total": len(results), "findings": results[start:start + PAGE_SIZE],
         "apps_with_details": sorted(set(available)), "coverage": summaries,
     }
+
+
+EXPORT_FIELDS = ("app", "id", "severity", "package", "installed", "fixed", "title")
+
+
+def csv_cell(value):
+    # Prevent advisory and package text from executing as a spreadsheet formula.
+    if value.startswith(("\t", "\r", "\n")) or value.lstrip().startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
+
+
+def export_csv(scan, query="", severity="", apps=(), fix="", sort="severity"):
+    results, _, _ = matching_findings(scan, query, severity, apps, fix, sort)
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, delimiter=";")
+    writer.writerow(("App", "Advies-ID", "Ernst", "Pakket", "Geïnstalleerd", "Fixversie", "Titel"))
+    writer.writerows(tuple(csv_cell(row[field]) for field in EXPORT_FIELDS) for row in results)
+    return output.getvalue().encode("utf-8-sig")
 
 
 def read(path, details=False):
