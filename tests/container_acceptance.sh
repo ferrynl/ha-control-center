@@ -2,6 +2,8 @@
 set -euo pipefail
 
 image="${1:?Supply the local Control Center image}"
+repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+expected_version="$(cd "$repo_root" && PYTHONDONTWRITEBYTECODE=1 python3 -c 'from control_center import VERSION; print(VERSION)')"
 work="$(mktemp -d)"
 network=control-center-acceptance
 app=control-center-test
@@ -25,8 +27,9 @@ docker run -d --init --name "$app" --network "$network" --ip 172.30.32.3 \
   --security-opt no-new-privileges "$image"
 
 verify() {
-  docker run --rm -i --network "$network" --ip 172.30.32.2 --entrypoint python "$image" - <<'PY'
+  docker run --rm -i --network "$network" --ip 172.30.32.2 --entrypoint python "$image" - "$expected_version" <<'PY'
 import json
+import sys
 import time
 from urllib.request import ProxyHandler, build_opener
 
@@ -43,7 +46,7 @@ for attempt in range(30):
 else:
     raise AssertionError(f"Storage did not become available: {locals().get('last_error')}")
 with urlopen(base + "/api/overview", timeout=2) as response:
-    assert json.load(response)["version"] == "0.2.0-beta.14"
+    assert json.load(response)["version"] == sys.argv[1]
 with urlopen(base + "/api/security", timeout=2) as response:
     checks = {row["key"]: row["status"] for row in json.load(response)["checks"]}
     assert checks["non_root"] == checks["effective_capabilities"] == checks["no_new_privileges"] == "ok", checks
