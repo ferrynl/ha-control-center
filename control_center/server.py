@@ -311,15 +311,16 @@ class Handler(BaseHTTPRequestHandler):
             kind = "application/json"
         elif path == "/api/bandwidth/report":
             try:
-                query = parse_qs(self.path.partition("?")[2], max_num_fields=4)
+                query = parse_qs(self.path.partition("?")[2], max_num_fields=5)
                 period = query.get("period", ["day"])[0]
                 view = query.get("kind", ["host"])[0]
                 source = query.get("source", [""])[0]
                 day = date.fromisoformat(query["date"][0])
-                if period not in PERIODS or view not in KINDS or len(source) > 250:
+                page = int(query.get("page", ["1"])[0])
+                if period not in PERIODS or view not in KINDS or len(source) > 250 or not 1 <= page <= 100_000:
                     raise ValueError
                 database = os.environ.get("CONTROL_CENTER_IMPORTED_HISTORY_PATH") or self.migration_store.path("bandwidth")
-                result = bandwidth_report(database, day, period, view, source)
+                result = bandwidth_report(database, day, period, view, source, page)
             except (KeyError, ValueError, OverflowError):
                 self.send_error(400, "Invalid bandwidth report selection")
                 return

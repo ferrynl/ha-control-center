@@ -9,10 +9,31 @@ def route(request):
     if name == "api/overview":
         request.fulfill(json={"version":"0.2.0-beta.8","modules":[
             {"key":"storage","label":"Storage & SMART","status":"partial"},
+            {"key":"security","label":"Security checks","status":"partial"},
+            {"key":"migration","label":"Settings · Migration","status":"partial"},
             {"key":"backups","label":"Backups","status":"reported"},
             {"key":"network","label":"Network & devices","status":"unavailable"},
             {"key":"bandwidth","label":"Traffic & bandwidth","status":"partial"},
             {"key":"performance","label":"Performance","status":"not_connected"}, {"key":"health","label":"Health center","status":"partial"}, {"key":"incidents","label":"Logs & incidents","status":"partial"}]})
+    elif name == "api/network":
+        request.fulfill(json={"scope": "Network sensors", "traffic": [],
+                              "preferences": {"budget": {"source": "host", "warn_percent": 80,
+                                                        "reset_day": 1, "scope": "Preference"},
+                                              "pending_preferences": []}})
+    elif name == "api/network/dns/settings":
+        request.fulfill(status=503, body="Unavailable")
+    elif name == "api/security":
+        request.fulfill(status=503, body="Unavailable")
+    elif name == "api/security/cves":
+        request.fulfill(json={"status": "reported", "apps": []})
+    elif name == "api/migration":
+        request.fulfill(json={"scope": "Read-only source discovery", "sources": [
+            {"source": "bandwidth", "status": "detected", "version": "0.30.6"}],
+            "imports": {}, "local_sources": {}})
+    elif name == "api/migration/sources":
+        request.fulfill(json={"addons": []})
+    elif name == "api/migration/settings":
+        request.fulfill(json={"status": "unavailable"})
     elif name == "api/network/dns":
         request.fulfill(json={"status":"reported","results":[{"method":"doh","sent":6,"received":5,"avg_ms":12,"jitter_ms":2}]})
     elif name in ("api/network/router","api/network/zyxel"):
@@ -31,17 +52,29 @@ def route(request):
             "performance": [{"sampled_at": 1797148800, "cpu": 0, "ram": None, "swap": 3}]})
     elif name == "api/bandwidth/source":
         request.fulfill(json={"path": "/api/hassio_ingress/abc123abc123abc123"})
+    elif name.startswith("api/hassio_ingress/abc123abc123abc123/api/ipinfo?"):
+        assert parse_qs(urlsplit(request.request.url).query)["ip"] == ["8.8.8.8"]
+        request.fulfill(json={"asn": "AS15169", "as_name": "Google LLC", "as_domain": "google.com"})
     elif name.startswith(("api/bandwidth/report?", "api/hassio_ingress/abc123abc123abc123/api/traffic?")):
         query = parse_qs(urlsplit(request.request.url).query)
         selected = query["date"][0]
         bucket = selected + "T02" if query["period"][0] == "day" else selected
+        apps = query["kind"] == ["app"]
+        app_selected = query.get("source") == ["example_app"]
+        next_page = query.get("page") == ["2"]
+        destinations = [{"ip": "192.0.2.1", "domain": "example.test", "protocol": "TCP", "port": 443,
+                         "scope": "Lokaal / speciaal IP", "rx": 0, "tx": 128}]
+        if app_selected:
+            destinations = [{"ip": "8.8.8.8", "lookup_ip": "8.8.8.8", "protocol": "UDP", "port": 53,
+                             "scope": "Publiek IP", "rx": 2, "tx": 8,
+                             "domain": "second.example" if next_page else "first.example"}]
         request.fulfill(json={"status": "reported", "start": selected, "end": selected,
-            "first": selected + "T00", "rows": [{"source": "eth0", "label": "Host", "rx": 0, "tx": 128}],
-            "buckets": [{"bucket": bucket, "rx": 0, "tx": 128}],
-            "destinations_status": "reported", "destinations": [
-                {"ip": "192.0.2.1", "domain": "example.test", "protocol": "TCP", "port": 443,
-                 "scope": "Lokaal / speciaal IP", "rx": 0, "tx": 128}
-            ]})
+            "first": selected + "T00",
+            "rows": [{"source": "example_app" if apps else "eth0", "label": "Example app" if apps else "Host",
+                      "rx": 0, "tx": 128}],
+            "buckets": [{"bucket": bucket, "rx": 2 if app_selected else 0, "tx": 8 if app_selected else 128}],
+            "destinations_status": "reported", "destinations": destinations,
+            "destinations_limited": app_selected and not next_page})
     elif name == "api/bandwidth":
         request.fulfill(json={"status": "partial", "checked_at": "2026-12-13T08:03:00+00:00",
             "traffic": [{"label": "OpenWrt WAN", "rx": 0, "tx": None,
@@ -80,7 +113,7 @@ with sync_playwright() as p:
         page.goto("http://cc.test/")
         page.get_by_role("heading", name="Dashboard").wait_for()
         page.locator(".dashboard-card").first.wait_for()
-        assert page.locator(".dashboard-card").count()==7
+        assert page.locator(".dashboard-card").count()==9
         assert page.locator("#modules section").count()==0
         def navigate(key):
             if width <= 760:
@@ -124,8 +157,18 @@ with sync_playwright() as p:
         with page.expect_download() as download:
             bandwidth.get_by_role("button", name="Exporteren als CSV").click()
         assert download.value.path().read_text().splitlines()[-1] == f"{date.today()}T02,0,128"
+        bandwidth.get_by_role("button", name="Apps", exact=True).click()
+        bandwidth.get_by_role("button", name="Example app", exact=True).click()
+        bandwidth.get_by_role("heading", name="Example app").wait_for()
+        bandwidth.get_by_role("button", name="IP-info opvragen voor 8.8.8.8").click()
+        bandwidth.get_by_role("cell", name="AS15169 · Google LLC · google.com").wait_for()
         bandwidth.get_by_label("Gegevensbron").select_option("import")
         bandwidth.get_by_role("status").get_by_text("Geïmporteerde historie", exact=False).wait_for()
+        bandwidth.get_by_role("button", name="Meer bestemmingen").click()
+        bandwidth.get_by_role("cell", name="second.example").wait_for()
+        bandwidth.get_by_role("button", name="Terug naar alle apps").click()
+        bandwidth.get_by_role("heading", name="Verkeer per app").wait_for()
+
         bandwidth.get_by_role("button", name="Week", exact=True).click()
         bandwidth.get_by_role("button", name="Week", exact=True).and_(bandwidth.locator("[aria-pressed=true]")).wait_for()
         bandwidth.get_by_role("img", name="Verkeer over tijd").wait_for()
@@ -139,7 +182,14 @@ with sync_playwright() as p:
         assert backups.get_by_text("full", exact=True).is_visible()
         assert storage.count() == 0
         navigate("network")
-        assert page.locator("#module-network").get_by_text("unavailable",exact=True).is_visible()
+        assert page.locator("#module-network > .status[data-state=unavailable]").is_visible()
+        page.get_by_role("heading", name="Direct OpenWrt WAN").wait_for()
+        page.get_by_text("NextDNS settings unavailable.").wait_for()
+        navigate("security")
+        page.get_by_role("heading", name="Central CVE inventory").wait_for()
+        page.get_by_text("Runtime security checks unavailable.").wait_for()
+        navigate("migration")
+        page.get_by_role("button", name="Prepare selected source").wait_for()
         navigate("health")
         page.get_by_role("img",name="DNS unanswered queries").wait_for()
         page.get_by_role("img",name="NextDNS HTTPS history").wait_for()

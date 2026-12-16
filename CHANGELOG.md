@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0-beta.18](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.18)
+
+- Show ASN, organization and domain for traffic IPs and destinations from the imported IP-info cache or live HA Bandwidth.
+- Open a selected app directly from the traffic table. Show its totals, chronological traffic, CSV and available destinations for the selected period.
+- Page through imported destinations. Live destinations retain the upstream HA Bandwidth report limit.
+- Keep network panels and CVE evidence readable when a separate source fails. Exercise every dashboard page in browser acceptance.
+
 ## [0.2.0-beta.17](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.17)
 
 - Rebuild Traffic & bandwidth as a period dashboard with day, week, month and year views, a date picker, totals, separate download/upload chart areas and CSV export.

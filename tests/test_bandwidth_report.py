@@ -26,8 +26,10 @@ class BandwidthReportTests(unittest.TestCase):
                 db.execute("CREATE TABLE bandwidth_destinations(app, day, ip, protocol, port, domain, evidence, rx, tx)")
                 db.executemany("INSERT INTO bandwidth_destinations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [
                     ("@host:eth0", "2026-12-14", "192.0.2.1", 6, 443, "host.test", "", 6, 20),
-                    ("example", "2026-12-14", "192.0.2.1", 17, -1, "app.test", "", 99, 99),
+                    ("example", "2026-12-14", "8.8.8.8", 17, -1, "app.test", "", 99, 99),
                 ])
+                db.execute("CREATE TABLE bandwidth_ipinfo_cache(ip, asn, as_name, as_domain)")
+                db.execute("INSERT INTO bandwidth_ipinfo_cache VALUES ('8.8.8.8', 'AS15169', 'Google LLC', 'google.com')")
             day = date(2026, 12, 14)
             daily = report(path, day, "day", "host", "eth0")
             self.assertEqual(daily["buckets"][0], {"bucket": "2026-12-14T00", "rx": 0, "tx": 20})
@@ -39,3 +41,5 @@ class BandwidthReportTests(unittest.TestCase):
             self.assertEqual(comparison["modem_buckets"], [])
             app = report(path, day, "day", "app", "example")
             self.assertEqual(app["destinations"][0]["port"], -1)
+            self.assertEqual(app["destinations"][0]["ipinfo"]["asn"], "AS15169")
+            self.assertEqual(report(path, day, "day", "app", "example", page=2)["destinations"], [])
