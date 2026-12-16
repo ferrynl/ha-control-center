@@ -20,7 +20,7 @@ def normalize_finding(finding):
     if not identifier:
         raise ValueError("Invalid advisory ID")
     severity = text(finding.get("severity"), 20).lower()
-    return {
+    row = {
         "id": identifier,
         "package": text(finding.get("package"), 240),
         "installed": text(finding.get("installed"), 160),
@@ -28,6 +28,13 @@ def normalize_finding(finding):
         "title": text(finding.get("title"), 240),
         "severity": severity if severity in SEVERITIES else "unknown",
     }
+    location = text(finding.get("file"), 240)
+    if location:
+        row["file"] = location
+        line = finding.get("line")
+        if type(line) is int and 1 <= line <= 10_000_000:
+            row["line"] = line
+    return row
 
 
 def finding_identity(finding):
@@ -54,10 +61,15 @@ def convert(slug, digest, report):
         for raw in vulnerabilities:
             if not isinstance(raw, dict):
                 raise ValueError("Invalid finding")
+            target = text(result.get("Target"), 240)
+            package_target = (result.get("Class") == "lang-pkgs" and not any(char.isspace() for char in target)
+                              and (target.startswith("/") or "." in target.rsplit("/", 1)[-1]))
+            file = raw.get("PkgPath") or (target if package_target else "")
             finding = normalize_finding({
                 "id": raw.get("VulnerabilityID"), "package": raw.get("PkgName"),
                 "installed": raw.get("InstalledVersion"), "fixed": raw.get("FixedVersion"),
                 "title": raw.get("Title"), "severity": raw.get("Severity"),
+                "file": file, "line": raw.get("StartLine") if raw.get("PkgPath") else None,
             })
             key = finding_identity(finding)
             previous = findings.get(key)
@@ -69,6 +81,10 @@ def convert(slug, digest, report):
                 for field in ("title", "fixed"):
                     if not previous[field]:
                         previous[field] = finding[field]
+                if not previous.get("file") and finding.get("file"):
+                    previous["file"] = finding["file"]
+                    if "line" in finding:
+                        previous["line"] = finding["line"]
     counts = dict.fromkeys(SEVERITIES, 0)
     for finding in findings.values():
         counts[finding["severity"]] += 1

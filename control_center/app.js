@@ -47,7 +47,7 @@ function addRow(rows, cells) {
 }
 
 // Responsive SVG charts use reported measurements only; missing values are never zero-filled.
-function measurementChart(title, rows, series, formatter=String, mode="bar"){
+function measurementChart(title, rows, series, formatter=String, mode="bar", interactive=false){
   const figure=element("figure");figure.className="measurement-chart";
   figure.append(element("h3",title));
   const usable=rows.filter(row=>series.some(s=>Number.isFinite(row[s.key])&&row[s.key]>=0));
@@ -57,13 +57,20 @@ function measurementChart(title, rows, series, formatter=String, mode="bar"){
   const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
   svg.setAttribute("viewBox","0 0 "+width+" "+height);svg.setAttribute("role","img");svg.setAttribute("aria-label",title);
   function shape(tag,attrs,label){const node=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))node.setAttribute(k,String(v));if(label!==undefined)node.textContent=label;svg.append(node);return node;}
+  const readout=element("p", "Wijs een datapunt aan voor de waarde.");
+  if(interactive)readout.className="dashboard-chart-readout";
   for(let i=0;i<=4;i++){const y=bottom-i*(bottom-top)/4;shape("line",{x1:left,x2:right,y1:y,y2:y,stroke:"currentColor",opacity:.16});shape("text",{x:left-8,y:y+4,"text-anchor":"end",fill:"currentColor","font-size":13},formatter(max*i/4));}
   const colors=["#039be5","#28a879","#e7a23b","#a881d5"], step=(right-left)/Math.max(1,points.length);
   const x=i=>left+step*(i+.5), y=v=>bottom-v/max*(bottom-top);
-  for(const [j,s] of series.entries()){let previous=null;for(const [i,row] of points.entries()){const value=row[s.key];if(!Number.isFinite(value)||value<0){previous=null;continue;}const color=colors[j%colors.length];let mark;if(mode==="line"){if(previous!==null)shape("line",{x1:previous.x,y1:previous.y,x2:x(i),y2:y(value),stroke:color,"stroke-width":2.5});mark=shape("circle",{cx:x(i),cy:y(value),r:3.5,fill:color});previous={x:x(i),y:y(value)};}else{const barWidth=Math.min(46,step*.76/series.length);mark=shape("rect",{x:x(i)-barWidth*series.length/2+j*barWidth,y:y(value),width:barWidth,height:Math.max(1,bottom-y(value)),fill:color,rx:2});}const tip=document.createElementNS(svg.namespaceURI,"title");tip.textContent=row.label+" · "+s.label+": "+formatter(value);mark.append(tip);}}
+  for(const [j,s] of series.entries()){let previous=null;for(const [i,row] of points.entries()){const value=row[s.key];if(!Number.isFinite(value)||value<0){previous=null;continue;}const color=colors[j%colors.length];let mark;if(mode==="line"){if(previous!==null)shape("line",{x1:previous.x,y1:previous.y,x2:x(i),y2:y(value),stroke:color,"stroke-width":2.5});mark=shape("circle",{cx:x(i),cy:y(value),r:3.5,fill:color});previous={x:x(i),y:y(value)};}else{const barWidth=Math.min(46,step*.76/series.length);mark=shape("rect",{x:x(i)-barWidth*series.length/2+j*barWidth,y:y(value),width:barWidth,height:Math.max(1,bottom-y(value)),fill:color,rx:2});}const tip=document.createElementNS(svg.namespaceURI,"title");tip.textContent=row.label+" · "+s.label+": "+formatter(value);mark.append(tip);if(interactive){
+    mark.setAttribute("tabindex","0");
+    mark.setAttribute("aria-label",tip.textContent);
+    const show=()=>{readout.textContent=tip.textContent;};
+    mark.addEventListener("focus",show);mark.addEventListener("pointerenter",show);
+  }}}
   const stride=Math.max(1,Math.ceil(points.length/5));for(let i=0;i<points.length;i+=stride)shape("text",{x:x(i),y:bottom+22,"text-anchor":"middle",fill:"currentColor","font-size":12},String(points[i].label).slice(0,20));
   const legend=element("div");legend.className="chart-legend";for(const [i,s] of series.entries()){const item=element("span",s.label);item.style.borderColor=colors[i%colors.length];legend.append(item);}
-  figure.append(svg,legend);const expand=element("button","Enlarge chart");expand.type="button";expand.addEventListener("click",()=>{const dialog=element("dialog");dialog.className="chart-dialog";const close=element("button","Close");close.type="button";close.addEventListener("click",()=>dialog.close());dialog.addEventListener("close",()=>dialog.remove());dialog.append(element("h2",title),close,svg.cloneNode(true),legend.cloneNode(true));document.body.append(dialog);dialog.showModal();});figure.append(expand);return figure;
+  figure.append(svg,legend);if(interactive)figure.append(readout);const expand=element("button",interactive?"Grafiek vergroten":"Enlarge chart");expand.type="button";expand.addEventListener("click",()=>{const dialog=element("dialog");dialog.className="chart-dialog";const close=element("button","Close");close.type="button";close.addEventListener("click",()=>dialog.close());dialog.addEventListener("close",()=>dialog.remove());dialog.append(element("h2",title),close,svg.cloneNode(true),legend.cloneNode(true));document.body.append(dialog);dialog.showModal();});figure.append(expand);return figure;
 }
 const bytesSeries=[{key:"rx",label:"Download"},{key:"tx",label:"Upload"}];
 
@@ -799,6 +806,10 @@ async function loadPerformance(section) {
   }
 }
 
+function friendlyApp(slug) {
+  return slug.replace(/^[a-f0-9]{8}_/i,"");
+}
+
 function vulnerabilitySearch(section) {
   const panel=element("div");
   panel.className="security-search";
@@ -889,7 +900,7 @@ function vulnerabilitySearch(section) {
           chooseApps(next);
         });
         appInputs.set(slug,checkbox);
-        appChoices.append(labeled(slug,checkbox));
+        appChoices.append(labeled(friendlyApp(slug),checkbox));
       }
     }
     refreshAppChecks();
@@ -911,11 +922,15 @@ function vulnerabilitySearch(section) {
       nodes.push(element("p","Laatste scannersnapshot: "+timestamp.toLocaleString("nl-NL")));
     }
     const table=makeTable(["App","Bewijs","Bevindingen","Details"]);
-    const identityLabels={identity_unavailable:"Image-ID niet beschikbaar",identity_mismatch:"Image gewijzigd",unscanned:"Nog geen scan"};
+    const identityLabels={identity_unavailable:"Draaiende image-ID onbekend",identity_mismatch:"Andere image gescand. Start een nieuwe scan.",unscanned:"Nog geen scan",not_running:"App staat stil"};
     for(const row of data.coverage){
       const label=identityLabels[row.identity]||(row.counts?"Scan gekoppeld":"Scan mislukt of onvolledig");
       const total=row.counts?Object.values(row.counts).reduce((sum,value)=>sum+value,0):null;
-      addRow(table.rows,[row.slug,label,total===null?"—":String(total),row.details_available?"Beschikbaar":"Niet beschikbaar"]);
+      const evidence=element("span",label);
+      if(row.identity==="identity_mismatch"&&row.scanned_digest&&row.running_digest){
+        evidence.title="Gescand "+row.scanned_digest+" · Draait "+row.running_digest;
+      }
+      addRow(table.rows,[friendlyApp(row.slug),evidence,total===null?"—":String(total),row.details_available?"Beschikbaar":"Niet beschikbaar"]);
     }
     if(data.coverage.length)nodes.push(table.wrapper);
     else nodes.push(element("p","Geen apps met beschikbare scangegevens."));
@@ -949,7 +964,7 @@ function vulnerabilitySearch(section) {
     const coverageNote=data.coverage.some(row=>!row.details_available)?" · Details voor "+available+" van "+data.coverage.length+" apps.":"";
     status.textContent=(data.total===0?"Geen bevindingen voor deze filters.":data.total+" "+(data.total===1?"bevinding":"bevindingen"))+coverageNote;
     if(!data.findings.length)return;
-    const table=makeTable(["Advies-ID en titel","Ernst","App","Pakket","Geïnstalleerd","Fixversie"]);
+    const table=makeTable(["Advies-ID en titel","Ernst","App","Pakket","Geïnstalleerd","Fixversie","Vindlocatie"]);
     table.wrapper.tabIndex=0;
     table.wrapper.setAttribute("aria-label","Gevonden kwetsbaarheden");
     for(const row of data.findings){
@@ -966,9 +981,9 @@ function vulnerabilitySearch(section) {
       const badge=element("span",severities[row.severity]||"Onbekend");
       badge.className="security-severity";
       badge.dataset.severity=row.severity;
-      const appButton=element("button",row.app);appButton.type="button";
+      const appButton=element("button",friendlyApp(row.app));appButton.type="button";
       appButton.addEventListener("click",()=>{chooseApps(new Set([row.app]));appSummary.focus();});
-      addRow(table.rows,[advisory,badge,appButton,row.package||"—",row.installed||"—",row.fixed||"Geen fix gemeld"]);
+      addRow(table.rows,[advisory,badge,appButton,row.package||"—",row.installed||"—",row.fixed||"Geen fix gemeld",row.file?(row.file+(row.line?":"+row.line:"")):"Pakketdetectie"]);
     }
     result.append(table.wrapper);
   }
@@ -1141,7 +1156,7 @@ function securityScanControls(section,refreshFindings){
       for(const row of apps){
         const outcome=row.state==="completed"?(row.cached?"Scan hergebruikt":"Gescand"):
           (row.cached?"Gedeelde scan mislukt":"Scan mislukt");
-        addRow(table.rows,[row.slug,outcome]);
+        addRow(table.rows,[friendlyApp(row.slug),outcome]);
       }
       detailBody.append(table.wrapper);
     }
@@ -1212,8 +1227,8 @@ async function loadCveCoverage(panel) {
     const cves=await getJSON("api/security/cves");
     if(!panel.isConnected)return;
     const scan=makeTable(["App","Scan status","Running image","Critical","High","Medium","Low"]);
-    for(const row of cves.apps)addRow(scan.rows,[row.slug,row.status,row.running_identity??"Unavailable",...["critical","high","medium","low"].map(k=>String(row.counts?.[k]??"—"))]);
-    panel.replaceChildren(element("h3","Central CVE inventory"),element("p",cves.scope||cves.status),measurementChart("Reported CVE findings per app",cves.apps.filter(r=>["findings","no_findings_reported"].includes(r.status)).map(r=>({label:r.slug,...r.counts})),[{key:"critical",label:"Critical"},{key:"high",label:"High"},{key:"medium",label:"Medium"},{key:"low",label:"Low"}],v=>v.toFixed(0)),scan.wrapper);
+    for(const row of cves.apps)addRow(scan.rows,[friendlyApp(row.slug),row.status,({identity_mismatch:"Andere image gescand",identity_unavailable:"Image-ID onbekend",not_running:"App staat stil",matched:"Gekoppeld",unscanned:"Nog geen scan"})[row.running_identity]??"—",...["critical","high","medium","low"].map(k=>String(row.counts?.[k]??"—"))]);
+    panel.replaceChildren(element("h3","Central CVE inventory"),element("p",cves.scope||cves.status),measurementChart("Reported CVE findings per app",cves.apps.filter(r=>["findings","no_findings_reported"].includes(r.status)).map(r=>({label:friendlyApp(r.slug),...r.counts})),[{key:"critical",label:"Critical"},{key:"high",label:"High"},{key:"medium",label:"Medium"},{key:"low",label:"Low"}],v=>v.toFixed(0)),scan.wrapper);
   } catch {
     if(panel.isConnected)panel.replaceChildren(element("p","CVE evidence unavailable."));
   }
@@ -1511,7 +1526,99 @@ async function loadMigration(section) {
   }
 }
 
+async function connectionEditor(section,kind,title){
+  const settings=element("details");
+  settings.className="connection-settings";
+  settings.append(element("summary",title));
+  section.append(settings);
+  const endpoint="api/network/"+kind+"/settings";
+  const config=await getJSON(endpoint).catch(()=>null);
+  if(!config){
+    settings.append(element("p","Instellingen niet beschikbaar."));
+    return;
+  }
+  const form=element("form");
+  form.className="connection-form";
+  const mode=element("select");
+  const modes=[["environment","Configuratie nog niet ingesteld in deze app"],["direct","Directe LAN-verbinding"]];
+  if(kind==="modem")modes.push(["sensors","Home Assistant-sensoren"]);
+  modes.push(["disabled","Uitgeschakeld"]);
+  for(const [key,label] of modes){
+    const option=element("option",label);option.value=key;mode.append(option);
+  }
+  function field(label,control){
+    const wrapper=element("label",label);
+    control.setAttribute("aria-label",label);
+    wrapper.append(control);
+    return wrapper;
+  }
+  mode.value=config.mode;
+  form.append(field("Meetbron",mode));
+  const inputs={};
+  function fields(list){
+    const group=element("div");
+    for(const [key,label,type,placeholder] of list){
+      const input=element("input");
+      input.type=type;
+      input.value=config[key]||"";
+      input.placeholder=placeholder||"";
+      input.maxLength=512;
+      if(type==="password")input.autocomplete="new-password";
+      inputs[key]=input;
+      group.append(field(label,input));
+    }
+    form.append(group);
+    return group;
+  }
+  const directFields=[["url","LAN-adres","url",kind==="modem"?"https://192.168.1.1":"http://192.168.1.1"],
+    ["username","Gebruikersnaam","text"],["password","Wachtwoord","password","Leeg laten om het opgeslagen wachtwoord te bewaren"]];
+  if(kind==="router")directFields.push(["interface","WAN-interface","text","wan"]);
+  const direct=fields(directFields);
+  const sensors=kind==="modem"?fields([["download","Downloadsensor","text","sensor.modem_bytes_received"],
+    ["upload","Uploadsensor","text","sensor.modem_bytes_sent"]]):null;
+  const note=element("p");
+  const save=element("button","Instellingen opslaan");
+  save.type="submit";
+  const message=element("p");
+  message.setAttribute("role","status");
+  function visibility(){
+    direct.hidden=mode.value!=="direct";
+    if(sensors)sensors.hidden=mode.value!=="sensors";
+    save.disabled=mode.value==="environment";
+    note.textContent=mode.value==="direct"&&kind==="modem"?
+      "Directe Zyxel-metingen vereisen een vertrouwd HTTPS-certificaat. Gebruik Home Assistant-sensoren als het certificaat niet wordt vertrouwd.":"";
+    note.hidden=!note.textContent;
+  }
+  mode.addEventListener("change",visibility);
+  visibility();
+  form.append(note,save,message);
+  form.addEventListener("submit",async event=>{
+    event.preventDefault();
+    const data={mode:mode.value};
+    if(data.mode==="environment")return;
+    if(data.mode==="direct"){
+      for(const key of directFields.map(([key])=>key))data[key]=inputs[key].value;
+      if(kind==="router"&&!data.interface)data.interface="wan";
+    }else if(data.mode==="sensors"){
+      data.download=inputs.download.value;
+      data.upload=inputs.upload.value;
+    }
+    save.disabled=true;
+    message.textContent="Instellingen opslaan…";
+    try{
+      const response=await fetch(endpoint,{method:"POST",headers:{"X-CC-Network":"save","Content-Type":"application/json"},
+        body:JSON.stringify(data),signal:AbortSignal.timeout(6000)});
+      if(!response.ok)throw Error();
+      message.textContent="Opgeslagen. Nieuwe meting binnen één minuut.";
+    }catch{message.textContent="Opslaan mislukt. Controleer het LAN-adres en de ingevulde velden.";}
+    finally{inputs.password.value="";visibility();}
+  });
+  settings.append(form);
+}
+
 async function loadNetwork(section){
+  connectionEditor(section,"router","OpenWrt-router instellen");
+  connectionEditor(section,"modem","Modem instellen");
   try{
     const data=await getJSON("api/network").catch(()=>({scope:"Network totals unavailable.",traffic:[]}));
     section.append(element("p",data.scope));
@@ -1612,11 +1719,105 @@ const loaders = {health:loadHealth,incidents:loadIncidents,network:loadNetwork,m
 let inventory = [], active = "", routeGeneration = 0;
 const sidebar = document.getElementById("sidebar");
 const toggle = document.getElementById("menu-toggle");
-function closeMenu(){sidebar.classList.remove("open");toggle.setAttribute("aria-expanded","false");}
-toggle.addEventListener("click",()=>{const open=sidebar.classList.toggle("open");toggle.setAttribute("aria-expanded",String(open));});
+const compactMenu=matchMedia("(max-width:760px)");
+const backdrop=document.getElementById("menu-backdrop");
+function setMenu(open){
+  sidebar.classList.toggle("open",compactMenu.matches&&open);
+  document.body.classList.toggle("sidebar-collapsed",!compactMenu.matches&&!open);
+  toggle.setAttribute("aria-expanded",String(open));
+  backdrop.hidden=!compactMenu.matches||!open;
+}
+function closeMenu(){if(compactMenu.matches)setMenu(false);}
+setMenu(!compactMenu.matches);
+compactMenu.addEventListener("change",()=>setMenu(!compactMenu.matches));
+toggle.addEventListener("click",()=>setMenu(toggle.getAttribute("aria-expanded")!=="true"));
+backdrop.addEventListener("click",()=>{closeMenu();toggle.focus();});
+document.addEventListener("keydown",event=>{
+  if(event.key==="Escape"&&compactMenu.matches&&sidebar.classList.contains("open")){
+    closeMenu();toggle.focus();
+  }
+});
 function icon(key){const node=element("span",icons[key]||"•");node.className="nav-icon";node.setAttribute("aria-hidden","true");return node;}
 function status(module){const node=element("span",module.status.replaceAll("_"," "));node.className="status";node.dataset.state=module.status;return node;}
 function moduleLink(module){const link=element("a");link.href="#"+module.key;link.append(icon(module.key),element("span",module.label));return link;}
+function dashboardOverview(target) {
+  const overview=element("div");
+  overview.className="dashboard-overview";
+  const blocks={};
+  for(const [key,title,linkLabel] of [["security","Beveiliging","Bevindingen bekijken"],
+    ["network","Netwerkgezondheid","Netwerk openen"],["bandwidth","Bandbreedte","Naar verkeersdetails"]]){
+    const card=element("article");
+    card.className="dashboard-overview-card";
+    const heading=element("h2",title);
+    const link=element("a",linkLabel);
+    link.href="#"+key;
+    link.className="dashboard-chart-link";
+    const header=element("div");
+    header.className="dashboard-overview-heading";
+    header.append(heading,link);
+    const body=element("div");
+    body.append(element("p","Metingen laden…"));
+    card.append(header,body);
+    overview.append(card);
+    blocks[key]=body;
+  }
+  target.append(overview);
+  function evidence(key,collect){
+    collect().catch(()=>{if(overview.isConnected)blocks[key].replaceChildren(element("p","Metingen niet beschikbaar."));});
+  }
+  const whole=new Intl.NumberFormat("nl-NL");
+  function headline(body,value,label){
+    const number=element("strong",value);
+    number.className="dashboard-number";
+    body.replaceChildren(number,element("p",label));
+  }
+  evidence("security",async()=>{
+    const report=await getJSON("api/security/cves");
+    if(!overview.isConnected)return;
+    const verified=report.apps.filter(app=>app.running_identity==="matched"&&app.counts);
+    const levels=[["critical","Kritiek"],["high","Hoog"],["medium","Middel"],["low","Laag"],["unknown","Onbekend"]];
+    const totals=levels.map(([key,label])=>({label,count:verified.reduce((sum,app)=>sum+(app.counts[key]||0),0)}));
+    headline(blocks.security,verified.length?whole.format(totals.reduce((sum,row)=>sum+row.count,0)):"—",
+      verified.length+" van "+report.apps.length+" apps met gekoppelde scan");
+    if(verified.length)blocks.security.append(measurementChart("Bevindingen per ernst",totals,[{key:"count",label:"Bevindingen"}],value=>whole.format(value),"bar",true));
+  });
+  evidence("network",async()=>{
+    const paths=[["NextDNS","api/network/dns"],["OpenWrt","api/network/router"],["Zyxel","api/network/zyxel"]];
+    const checks=await Promise.all(paths.map(async ([name,path])=>[name,await getJSON(path).catch(()=>null)]));
+    if(!overview.isConnected)return;
+    const healthy=checks.filter(([,row])=>row?.status==="reported").length;
+    headline(blocks.network,healthy+" / "+checks.length,"Meetbronnen met volledige metingen");
+    const states=element("ul");
+    states.className="dashboard-sources";
+    const labels={reported:"Actief",partial:"Gedeeltelijk",not_configured:"Niet ingesteld",unavailable:"Onbereikbaar",dependency_missing:"Afhankelijkheid ontbreekt"};
+    for(const [name,row] of checks){
+      const item=element("li",name);
+      const state=row?.status||"unavailable";
+      const label=element("span",labels[state]||"Onbekend");
+      label.dataset.state=state;
+      item.append(label);
+      states.append(item);
+    }
+    blocks.network.append(states);
+    const history=await getJSON("api/network/health-history").catch(()=>null);
+    if(!overview.isConnected)return;
+    const samples=(history?.samples||[]).filter(row=>row.source==="NextDNS").slice().reverse().flatMap(row=>{
+      const sample=row.results?.find(item=>item.method==="doh");
+      return sample?[{...sample,label:new Date(row.checked_at).toLocaleTimeString("nl-NL",{hour:"2-digit",minute:"2-digit"})}]:[];
+    });
+    if(samples.length)blocks.network.append(measurementChart("NextDNS-latentie",samples,[{key:"avg_ms",label:"Latentie"},{key:"jitter_ms",label:"Jitter"}],value=>value.toFixed(1)+" ms","line",true));
+  });
+  evidence("bandwidth",async()=>{
+    const traffic=await getJSON("api/bandwidth");
+    if(!overview.isConnected)return;
+    const rows=traffic.traffic||[];
+    const reported=rows.filter(row=>Number.isFinite(row.rx)||Number.isFinite(row.tx));
+    const host=reported.find(row=>row.label==="Home Assistant server");
+    headline(blocks.bandwidth,host&&Number.isFinite(host.rx)&&Number.isFinite(host.tx)?trafficBytes(host.rx+host.tx):"—","Serververkeer vandaag");
+    if(reported.length)blocks.bandwidth.append(measurementChart("Verkeer per meetpunt vandaag",reported,bytesSeries,trafficBytes,"bar",true));
+    else blocks.bandwidth.append(element("p","Geen actuele verkeersmetingen."));
+  });
+}
 function renderPage(force=false){
   const key=location.hash.slice(1).replace(/^module-/,"");
   const selected=inventory.find(item=>item.key===key);
@@ -1629,6 +1830,7 @@ function renderPage(force=false){
   document.getElementById("page-title").textContent=selected?.label||"Dashboard";
   target.replaceChildren();
   if(!selected){
+    dashboardOverview(target);
     const grid=element("div");grid.className="dashboard-grid";
     for(const module of inventory){const link=element("a");link.className="dashboard-card";link.href="#"+module.key;link.append(icon(module.key),element("strong",module.label),status(module));grid.append(link);}
     target.append(grid);

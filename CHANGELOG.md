@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0-beta.24](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.24)
+
+- Security toont leesbare appnamen, gerapporteerde vindlocaties in de tabel en CSV-export, en concrete redenen voor ontbrekende scandekking. Een scan blijft gekoppeld aan de daadwerkelijk draaiende image. [#54](https://github.com/ferrynl/ha-control-center/issues/54)
+- Het dashboard toont interactieve grafieken voor kwetsbaarheden, DNS-latentie en dataverkeer. [#55](https://github.com/ferrynl/ha-control-center/issues/55)
+- De inklapbare zijbalk en mobiele navigatie gebruiken één appnaam. De versie staat rechts in de bovenbalk. [#53](https://github.com/ferrynl/ha-control-center/issues/53)
+- Configureer OpenWrt en het Zyxel-modem of de Home Assistant WAN-sensoren op de netwerkpagina. [#56](https://github.com/ferrynl/ha-control-center/issues/56)
+
 ## [0.2.0-beta.23](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.23)
 
 - Select multiple apps in Security checks and combine app selection with the existing search and filters.

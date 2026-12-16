@@ -26,8 +26,14 @@ RUN trivy --version
 USER 10001:10001
 ENTRYPOINT ["python", "-m", "control_center.cve_worker"]
 
+FROM python:3.13-alpine AS zyxel-runtime
+RUN python -m pip install --no-cache-dir --target /zyxel-runtime \
+    "nr7101 @ https://codeload.github.com/zulufoxtrot/nr7101/tar.gz/7a697e4ca08fa99089316305f3aba8547edd957f#sha256=0e3514fa013d35d4126760dd86c144364afad4a1d7f0bb3741d727c1cc67ab52" \
+    "requests>=2.34.2,<3" "urllib3>=2.8.0,<3" "pycryptodome>=3.23,<4"
+
 FROM base AS web
-ARG CC_VERSION=0.2.0-beta.23
+COPY --from=zyxel-runtime /zyxel-runtime /usr/local/lib/python3.13/site-packages
+ARG CC_VERSION=0.2.0-beta.24
 ARG CC_HASS_ARCH
 LABEL io.hass.version="${CC_VERSION}" io.hass.type="app" io.hass.arch="${CC_HASS_ARCH}" \
       org.opencontainers.image.source="https://github.com/ferrynl/ha-control-center"

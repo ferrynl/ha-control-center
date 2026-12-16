@@ -22,6 +22,14 @@ def route(request):
                                               "pending_preferences": []}})
     elif name == "api/network/dns/settings":
         request.fulfill(status=503, body="Unavailable")
+    elif name in ("api/network/router/settings", "api/network/modem/settings"):
+        if request.request.method == "POST":
+            assert request.request.headers["x-cc-network"] == "save"
+            data = request.request.post_data_json
+            assert data == {"mode": "sensors", "download": "sensor.modem_rx", "upload": "sensor.modem_tx"}
+            request.fulfill(json=data)
+        else:
+            request.fulfill(json={"mode": "environment"})
     elif name == "api/security":
         request.fulfill(status=503, body="Unavailable")
     elif name == "api/security/scan":
@@ -45,7 +53,7 @@ def route(request):
         query = parse_qs(urlsplit(request.request.url).query)
         rows = [
             {"id": "CVE-2026-1234", "title": "TLS validation", "app": "example_app", "package": "openssl",
-             "installed": "1.0", "fixed": "1.1", "severity": "high"},
+             "installed": "1.0", "fixed": "1.1", "severity": "high", "file": "requirements.txt", "line": "12"},
             {"id": "GHSA-example", "title": "Package issue", "app": "other_app", "package": "other",
              "installed": "2.0", "fixed": "", "severity": "low"},
             {"id": "CVE-2026-3456", "title": "Third package", "app": "third_app", "package": "curl",
@@ -69,7 +77,7 @@ def route(request):
                                            "counts": {"high": 1}, "details_available": True}
                                           for slug in ("example_app", "other_app", "third_app")]})
     elif name == "api/security/cves":
-        request.fulfill(json={"status": "reported", "apps": []})
+        request.fulfill(json={"status": "reported", "apps": [{"slug":"23e0b5b5_example_app", "running_identity":"matched", "status":"findings", "counts":{"high": 2}}]})
     elif name == "api/migration":
         request.fulfill(json={"scope": "Read-only source discovery", "sources": [
             {"source": "bandwidth", "status": "detected", "version": "0.30.6"}],
@@ -159,6 +167,17 @@ with sync_playwright() as p:
         page.locator(".dashboard-card").first.wait_for()
         assert page.locator(".dashboard-card").count()==9
         assert page.locator("#modules section").count()==0
+        dashboard = page.locator(".dashboard-overview")
+        dashboard.get_by_role("img", name="Bevindingen per ernst").wait_for()
+        dashboard.get_by_role("img", name="NextDNS-latentie").wait_for()
+        dashboard.get_by_role("img", name="Verkeer per meetpunt vandaag").wait_for()
+        dashboard.locator("svg [tabindex]").first.focus()
+        assert dashboard.locator(".dashboard-chart-readout").first.inner_text() == "Kritiek · Bevindingen: 0"
+        dashboard.get_by_role("button", name="Grafiek vergroten").first.click()
+        page.get_by_role("dialog").wait_for()
+        page.keyboard.press("Escape")
+        assert page.locator("#version").is_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         def navigate(key):
             if width <= 760:
                 page.locator("#menu-toggle").click()
@@ -229,6 +248,13 @@ with sync_playwright() as p:
         assert page.locator("#module-network > .status[data-state=unavailable]").is_visible()
         page.get_by_role("heading", name="Direct OpenWrt WAN").wait_for()
         page.get_by_text("NextDNS settings unavailable.").wait_for()
+        modem = page.locator(".connection-settings").filter(has_text="Modem instellen")
+        modem.locator("summary").click()
+        modem.get_by_label("Meetbron").select_option("sensors")
+        modem.get_by_label("Downloadsensor").fill("sensor.modem_rx")
+        modem.get_by_label("Uploadsensor").fill("sensor.modem_tx")
+        modem.get_by_role("button", name="Instellingen opslaan").click()
+        modem.get_by_text("Opgeslagen. Nieuwe meting binnen één minuut.").wait_for()
         navigate("security")
         page.get_by_role("heading", name="Central CVE inventory").wait_for()
         page.get_by_text("Runtime security checks unavailable.").wait_for()

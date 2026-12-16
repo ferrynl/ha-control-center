@@ -2,6 +2,7 @@
 import csv
 import io
 import json
+import re
 import time
 
 from .cve_trivy import DIGEST, SEVERITIES, finding_identity, normalize_finding
@@ -58,11 +59,14 @@ def normalize(data, now, details=False):
 def correlate(scan, inventory):
     """Match scan evidence against fresh, separately collected running image IDs."""
     identities = {}
+    stopped = set()
     apps = inventory.get("apps")
     for entry in (apps[:256] if isinstance(apps, list) else []):
         if not isinstance(entry, dict) or not valid_slug(entry.get("slug")):
             continue
         slug = entry["slug"]
+        if entry.get("stopped") is True:
+            stopped.add(slug)
         image_id = entry.get("running_image_id")
         if slug in identities or not isinstance(image_id, str) or not DIGEST.fullmatch(image_id):
             identities[slug] = None
@@ -81,7 +85,11 @@ def correlate(scan, inventory):
         state = "identity_unavailable" if image_id is None or row["slug"] in duplicates else (
             "matched" if image_id == row["digest"] else "identity_mismatch"
         )
+        if state == "identity_unavailable" and row["slug"] in stopped:
+            state = "not_running"
         filtered = {key: value for key, value in row.items() if key != "findings"}
+        if image_id is not None:
+            filtered["running_digest"] = image_id
         if state == "matched" and "findings" in row:
             filtered["findings"] = row["findings"]
         rows.append({**filtered, "running_identity": state,
@@ -107,6 +115,7 @@ def matching_findings(scan, query="", severity="", apps=(), fix="", sort="severi
         summaries.append({
             "slug": slug, "status": row["status"], "identity": row["running_identity"],
             "counts": row["counts"], "details_available": details is not None,
+            "scanned_digest": row.get("digest"), "running_digest": row.get("running_digest"),
         })
         if details is None:
             continue
@@ -118,7 +127,7 @@ def matching_findings(scan, query="", severity="", apps=(), fix="", sort="severi
                 continue
             if (fix == "available" and not item["fixed"]) or (fix == "missing" and item["fixed"]):
                 continue
-            searchable = " ".join((slug, *item.values())).casefold()
+            searchable = " ".join((slug, *(str(value) for value in item.values()))).casefold()
             if all(term in searchable for term in terms):
                 results.append({**item, "app": slug})
     order = {"severity": lambda row: SEVERITIES.index(row["severity"]),
@@ -140,10 +149,11 @@ def search(scan, query="", severity="", app="", fix="", page=1, sort="severity",
     }
 
 
-EXPORT_FIELDS = ("app", "id", "severity", "package", "installed", "fixed", "title")
+EXPORT_FIELDS = ("app", "id", "severity", "package", "installed", "fixed", "title", "file", "line")
 
 
 def csv_cell(value):
+    value = str(value)
     # Prevent advisory and package text from executing as a spreadsheet formula.
     if value.startswith(("\t", "\r", "\n")) or value.lstrip().startswith(("=", "+", "-", "@")):
         return "'" + value
@@ -154,8 +164,10 @@ def export_csv(scan, query="", severity="", apps=(), fix="", sort="severity"):
     results, _, _ = matching_findings(scan, query, severity, apps, fix, sort)
     output = io.StringIO(newline="")
     writer = csv.writer(output, delimiter=";")
-    writer.writerow(("App", "Advies-ID", "Ernst", "Pakket", "Geïnstalleerd", "Fixversie", "Titel"))
-    writer.writerows(tuple(csv_cell(row[field]) for field in EXPORT_FIELDS) for row in results)
+    writer.writerow(("App", "Advies-ID", "Ernst", "Pakket", "Geïnstalleerd", "Fixversie", "Titel", "Bestand", "Regel"))
+    writer.writerows(tuple(csv_cell(re.sub(r"^[0-9a-f]{8}_", "", row["app"]) if field == "app"
+                                    else row.get(field, "")) for field in EXPORT_FIELDS)
+                     for row in results)
     return output.getvalue().encode("utf-8-sig")
 
 

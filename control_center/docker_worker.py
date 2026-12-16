@@ -66,6 +66,8 @@ def collect(reader=read):
             unique=total-shared if type(total) is int and type(shared) is int and 0<=shared<=total else None
             row = {"slug": slug, "image_bytes": total,
                    "unique_image_bytes": unique, "writable_bytes": item.get("SizeRw")}
+            if item.get("State") in ("created", "exited", "dead"):
+                row["stopped"] = True
             image_id = item.get("ImageID")
             if item.get("State") == "running" and isinstance(image_id, str) and re.fullmatch(r"sha256:[a-f0-9]{64}", image_id):
                 row["running_image_id"] = image_id
