@@ -12,7 +12,7 @@ cleanup() {
   if (( result != 0 )); then docker logs "$app" 2>&1 || true; fi
   docker rm -f "$app" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
-  sudo rm -- "$work/data/control-center/storage-history.sqlite3" 2>/dev/null || true
+  sudo rm -f -- "$work/data/control-center/storage-history.sqlite3" "$work/data/control-center/monitor-history.sqlite3" 2>/dev/null || true
   sudo rmdir -- "$work/data/control-center" "$work/data" "$work" 2>/dev/null || true
 }
 trap cleanup EXIT

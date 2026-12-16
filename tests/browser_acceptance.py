@@ -15,6 +15,11 @@ def route(request):
         request.fulfill(json={"status":"reported","results":[{"method":"doh","sent":6,"received":5,"avg_ms":12,"jitter_ms":2}]})
     elif name in ("api/network/router","api/network/zyxel"):
         request.fulfill(json={"status":"unavailable"})
+    elif name == "api/network/health-history":
+        request.fulfill(json={"status": "reported", "samples": [
+            {"source": "NextDNS", "checked_at": "2026-12-13T08:03:00+00:00",
+             "results": [{"method": "doh", "avg_ms": 12, "jitter_ms": 2}]}
+        ]})
     elif name == "api/incidents":
         request.fulfill(json={"entries":[{"source":"NextDNS","status":"reported","checked_at":None},{"source":"OpenWrt","status":"unavailable","checked_at":None}]})
     elif name == "api/imported-history":
@@ -80,6 +85,11 @@ with sync_playwright() as p:
         page.get_by_role("dialog").wait_for()
         page.get_by_role("button", name="Close", exact=True).click()
         assert storage.get_by_role("row", name="First app", exact=False).get_by_text("≥ 2 KiB").is_visible()
+        app_header = storage.get_by_role("columnheader", name="App", exact=True)
+        app_header.get_by_role("button").click()
+        app_header.get_by_role("button").click()
+        assert app_header.get_attribute("aria-sort") == "descending"
+        assert storage.get_by_role("row").nth(1).get_by_role("button", name="Second app").is_visible()
         storage.get_by_role("button", name="Second app").click()
         storage.get_by_text("No daily measurements yet.").wait_for()
         storage.get_by_role("button", name="First app").click()
@@ -104,6 +114,7 @@ with sync_playwright() as p:
         assert page.locator("#module-network").get_by_text("unavailable",exact=True).is_visible()
         navigate("health")
         page.get_by_role("img",name="DNS unanswered queries").wait_for()
+        page.get_by_role("img",name="NextDNS HTTPS history").wait_for()
         navigate("incidents")
         page.get_by_role("cell",name="OpenWrt").wait_for()
         page.get_by_label("Filter diagnostic status").select_option("attention")

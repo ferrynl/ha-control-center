@@ -11,8 +11,9 @@ from . import VERSION
 from .bandwidth import BandwidthMonitor
 from .imported_history import read_import
 from .modules import overview
+from .monitor_history import MonitorHistory, RETENTION_SECONDS
 from .database_history import DatabaseHistory
-from .cve_inventory import read as read_cves
+from .cve_inventory import correlate, read as read_cves
 from .docker_storage import merge as merge_docker
 from .docker_snapshot import read_snapshot as read_docker
 from .network_bridge import NetworkMonitor
@@ -189,7 +190,10 @@ class Handler(BaseHTTPRequestHandler):
             elif action=="preview":
                 result=preview_upload(self.rfile,length,source,"/data/control-center")
             elif action=="import":
-                result=self.migration_store.import_upload(self.rfile,length,source)
+                digest = self.headers.get("X-CC-Snapshot-SHA256", "")
+                if not re.fullmatch(r"[a-f0-9]{64}", digest):
+                    raise ValueError("Preview digest required")
+                result=self.migration_store.import_upload(self.rfile,length,source,digest)
             else:
                 if length!=0:
                     raise ValueError("Unexpected body")
@@ -243,19 +247,28 @@ class Handler(BaseHTTPRequestHandler):
             body = self.encode_json({"version": VERSION, "modules": modules})
             kind = "application/json"
         elif path == "/api/incidents":
-            entries = []
-            for name, snapshot in (("Bandwidth", self.bandwidth.snapshot), ("Network", self.network.snapshot), ("NextDNS", self.dns.snapshot), ("OpenWrt", self.router.snapshot), ("Zyxel", self.zyxel.snapshot), ("Performance", self.performance.snapshot), ("Storage", self.storage.snapshot), ("Backups", self.storage.backups)):
-                entries.append({"source": name, "status": snapshot.get("status", "unavailable"), "checked_at": snapshot.get("checked_at")})
-            body = self.encode_json({"entries": entries, "scope": "Current collector diagnostics only"})
+            body = self.encode_json({
+                "entries": self.monitor_history.current(),
+                "history": self.monitor_history.read("incident:*", RETENTION_SECONDS, 200),
+                "scope": "Collector status changes only",
+            })
+            kind = "application/json"
+        elif path == "/api/network/health-history":
+            body = self.encode_json(self.monitor_history.read("health:*", 86400, 864))
             kind = "application/json"
         elif path == "/api/performance/history":
-            body = self.encode_json({"samples": self.performance.history.read(), "scope": "Last hour in memory; resets on restart"})
+            history = self.monitor_history.read("performance", 3600, 720)
+            history["samples"] = (list(reversed(history["samples"])) if history["status"] == "reported"
+                                  else self.performance.history.read())
+            body = self.encode_json(history)
             kind = "application/json"
         elif path == "/api/performance":
             body = self.encode_json(self.performance.snapshot)
             kind = "application/json"
         elif path == "/api/security/cves":
-            body = self.encode_json(read_cves(os.environ.get("CC_CVE_SNAPSHOT")))
+            body = self.encode_json(correlate(
+                read_cves(os.environ.get("CC_CVE_SNAPSHOT")), read_docker(os.environ.get("CC_DOCKER_SNAPSHOT"))
+            ))
             kind = "application/json"
         elif path == "/api/security":
             body = self.encode_json(runtime_security())
@@ -335,11 +348,27 @@ class Handler(BaseHTTPRequestHandler):
         return json.dumps(payload).encode()
 
 
+Handler.monitor_history = MonitorHistory(
+    Path(os.environ.get("CONTROL_CENTER_HISTORY_PATH", "/data/control-center/storage-history.sqlite3"))
+    .with_name("monitor-history.sqlite3"),
+    {
+        "Bandwidth": lambda: Handler.bandwidth.snapshot,
+        "Network": lambda: Handler.network.snapshot,
+        "NextDNS": lambda: Handler.dns.snapshot,
+        "OpenWrt": lambda: Handler.router.snapshot,
+        "Zyxel": lambda: Handler.zyxel.snapshot,
+        "Performance": lambda: Handler.performance.snapshot,
+        "Storage": lambda: Handler.storage.snapshot,
+        "Backups": lambda: Handler.storage.backups,
+    },
+)
+
+
 if __name__ == "__main__":
     stop = Event()
     collectors = [
         Thread(target=monitor.run, args=(stop,), daemon=True)
-        for monitor in (Handler.storage, Handler.bandwidth, Handler.performance, Handler.network, Handler.dns, Handler.router, Handler.zyxel)
+        for monitor in (Handler.storage, Handler.bandwidth, Handler.performance, Handler.network, Handler.dns, Handler.router, Handler.zyxel, Handler.monitor_history)
     ]
     with ThreadingHTTPServer(("0.0.0.0", 8099), Handler) as server:
         for collector in collectors:

@@ -11,3 +11,11 @@ The direct WAN adapter is ported from HA Bandwidth modem.py. Configure CC_ZYXEL_
 
 ## Runtime identity
 All images default to UID/GID 10001. Provision the web history directory /data/control-center owned by 10001:10001 with mode 0700 before starting with a bind mount. HAOS mount initialization remains a release blocker until validated; do not make /data world-writable. For workers, provision dedicated writable evidence directories and grant only necessary read access. SMART device access and Docker socket access require explicit host-specific configuration; socket access is host-equivalent regardless of UID. No automatic root fallback.
+
+## Running image evidence
+
+The Docker worker includes the image ID for running containers. Set both
+`CC_DOCKER_SNAPSHOT` and `CC_CVE_SNAPSHOT` to fresh read-only worker snapshots
+to see scan counts. A missing, ambiguous or different running image identity
+leaves counts unavailable. Restart the Docker worker on beta 16 to produce the
+new field. Actual HAOS worker deployment and permissions still require validation.

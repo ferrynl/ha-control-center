@@ -36,6 +36,7 @@ SAFE_MESSAGES = frozenset([
     "Insufficient free space for staged migration",
     "Incomplete upload",
     "Snapshot changed since preview",
+    "Preview digest required",
     "Invalid local snapshot",
     "Unsupported source"
 ])

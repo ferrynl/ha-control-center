@@ -22,6 +22,32 @@ def normalize(data,now):
             rows.append({"slug":app["slug"],"digest":digest,"status":"findings" if any(counts[k] for k in keys) else "no_findings_reported","counts":{k:counts[k] for k in keys}})
     return {"status":"partial" if rows else "unavailable","apps":rows,"scope":"Scanner snapshot only; running image digest and full host coverage not verified"}
 
+def correlate(scan, inventory):
+    """Match scan evidence against fresh, separately collected running image IDs."""
+    identities = {}
+    apps = inventory.get("apps")
+    for entry in (apps[:256] if isinstance(apps, list) else []):
+        if not isinstance(entry, dict) or not valid_slug(entry.get("slug")):
+            continue
+        slug = entry["slug"]
+        image_id = entry.get("running_image_id")
+        if slug in identities or not isinstance(image_id, str) or not re.fullmatch(r"sha256:[a-f0-9]{64}", image_id):
+            identities[slug] = None
+        else:
+            identities[slug] = image_id
+    rows = []
+    for row in scan["apps"]:
+        image_id = identities.get(row["slug"])
+        state = "identity_unavailable" if image_id is None else (
+            "matched" if image_id == row["digest"] else "identity_mismatch"
+        )
+        rows.append({**row, "running_identity": state,
+                     "counts": row["counts"] if state == "matched" else None,
+                     "status": row["status"] if state == "matched" else "unknown"})
+    return {**scan, "apps": rows,
+            "scope": "Scan counts are shown only when the latest Docker inventory matches the scanned image ID."}
+
+
 def read(path):
     if not path:return {"status":"not_configured","apps":[]}
     try:
