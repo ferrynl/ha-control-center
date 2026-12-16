@@ -291,7 +291,7 @@ function trafficChart(rows, period, start, end) {
   return box;
 }
 
-function trafficTable(headers, rows, columns, label) {
+function trafficTable(headers, rows, columns, label, renderCell) {
   const table=makeTable(headers);
   table.wrapper.tabIndex=0;
   table.wrapper.setAttribute("aria-label",label);
@@ -302,15 +302,16 @@ function trafficTable(headers, rows, columns, label) {
   let column=headers.length-1, ascending=false;
   function refresh(){
     const term=filter.value.trim().toLocaleLowerCase("nl");
-    const visible=rows.map(columns).filter(cells=>cells.some(value=>String(value??"").toLocaleLowerCase("nl").includes(term)));
+    const visible=rows.map(row=>({row,cells:columns(row)})).filter(({cells})=>cells.some(value=>String(value??"").toLocaleLowerCase("nl").includes(term)));
     visible.sort((a,b)=>{
-      const left=a[column],right=b[column];
+      const left=a.cells[column],right=b.cells[column];
       if(left==null||right==null)return Number(left==null)-Number(right==null);
       const delta=typeof left==="number"&&typeof right==="number"?left-right:String(left).localeCompare(String(right),"nl",{numeric:true});
       return ascending?delta:-delta;
     });
     table.rows.replaceChildren();
-    for(const cells of visible)addRow(table.rows,cells.map((value,i)=>i>=headers.length-3?trafficBytes(value):String(value??"—")));
+    for(const {row,cells} of visible)addRow(table.rows,cells.map((value,i)=>
+      renderCell?.(row,i)??(i>=headers.length-3?trafficBytes(value):String(value??"—"))));
     if(!visible.length){
       const cell=table.rows.insertRow().insertCell();
       cell.colSpan=headers.length;
@@ -374,7 +375,7 @@ async function loadBandwidth(section) {
   state.className="traffic-source";
   section.append(tabs,toolbar,state,output);
 
-  let period="day", kind="host", source="", generation=0, compareSource="host";
+  let period="day", kind="host", source="", generation=0, compareSource="host", destinationPage=1;
   const livePath=getJSON("api/bandwidth/source").then(data=>
     /^\/api\/hassio_ingress\/[A-Za-z0-9_-]{16,128}$/.test(data?.path||"")?data.path:null).catch(()=>null);
   const liveTotals=getJSON("api/bandwidth").catch(()=>null);
@@ -409,6 +410,42 @@ async function loadBandwidth(section) {
     for(const row of snapshot.traffic)addRow(table.rows,[row.label,trafficBytes(row.rx),trafficBytes(row.tx)]);
     live.append(table.wrapper);
   }
+  function reportButton(label, action){
+    const button=element("button",label);
+    button.type="button";
+    button.addEventListener("click",action);
+    return button;
+  }
+  function ipSummary(info){
+    return [info?.asn,info?.as_name,info?.as_domain].filter(value=>typeof value==="string"&&value.trim()).join(" · ");
+  }
+  function ipCell(row,live){
+    const summary=ipSummary(row.ipinfo);
+    if(summary)return summary;
+    if(!live||typeof row.lookup_ip!=="string"||! /^[0-9a-f:.]{2,45}$/i.test(row.lookup_ip))return "—";
+    const cell=element("span");
+    const button=reportButton("IP-info opvragen",async()=>{
+      button.disabled=true;
+      try{
+        const path=await livePath;
+        if(!path)throw Error();
+        const response=await fetch(path+"/api/ipinfo?"+new URLSearchParams({ip:row.lookup_ip}),
+          {cache:"no-store",credentials:"same-origin",redirect:"error",signal:AbortSignal.timeout(6000)});
+        if(!response.ok)throw Error();
+        row.ipinfo=await response.json();
+        cell.replaceChildren(ipSummary(row.ipinfo)||"Geen IP-info beschikbaar");
+      }catch{
+        cell.replaceChildren("IP-info niet beschikbaar");
+      }
+    });
+    button.setAttribute("aria-label","IP-info opvragen voor "+row.lookup_ip);
+    cell.append(button);
+    return cell;
+  }
+  function drillDown(row){
+    source=row.source;
+    loadReport();
+  }
   function render(report, live, snapshot){
     output.replaceChildren();
     state.textContent=(live?"Live HA Bandwidth":"Geïmporteerde historie")+" · "+report.start+
@@ -424,6 +461,11 @@ async function loadBandwidth(section) {
       state.textContent="Geen verkeersmetingen voor deze selectie.";
       if(origin.value!=="import"&&period==="day"&&date.value===trafficDate())fallback(snapshot);
       return;
+    }
+    if(kind==="app"&&source){
+      const selected=report.rows.find(row=>row.source===source);
+      const detail=panel(selected?.label||source);
+      detail.append(reportButton("Terug naar alle apps",()=>{source="";loadReport();}));
     }
     let rows=report.buckets;
     if(kind==="compare"){
@@ -499,23 +541,42 @@ async function loadBandwidth(section) {
       plot.append(legend,trafficChart(rows,period,report.start,report.end),exportButton);
     }
     if(kind==="host"||(kind==="app"&&source)){
-      const destination=panel("Grootste bronnen en bestemmingen");
+      const destination=panel(kind==="app"&&!live?"App-bestemmingen":"Grootste bronnen en bestemmingen");
       if(report.destinations.length){
         destination.append(element("p","Geobserveerd IP-verkeer. Bij download staat het bron-IP, bij upload het doel-IP."+
-          (report.destinations_limited||report.destinations_truncated?" De tabel bevat de 100 grootste regels.":"")));
-        destination.append(...trafficTable(["Domein / apparaat","IP-adres","Type adres","Protocol","Poort","Download","Upload","Totaal"],
-          report.destinations.slice(0,100),row=>[row.domain||row.router_host?.name||row.ipinfo?.as_name,row.ip,row.scope,row.protocol,
-            row.port>=0?row.port:null,row.rx,row.tx,pair(row)],"Bestemmingen"));
+          (live&&report.destinations_truncated?" HA Bandwidth levert de 100 grootste regels.":"")));
+        destination.append(...trafficTable(["Domein / apparaat","IP-adres","IP-info","Type adres","Protocol","Poort","Download","Upload","Totaal"],
+          report.destinations,row=>[row.domain||row.router_host?.name,row.ip,ipSummary(row.ipinfo),row.scope,row.protocol,
+            row.port>=0?row.port:null,row.rx,row.tx,pair(row)],"Bestemmingen",(row,i)=>i===2?ipCell(row,live):undefined));
       }else destination.append(element("p",live||report.destinations_status==="reported"?
         "Geen bestemmingen gemeten in deze periode.":"Bestemmingen zijn niet beschikbaar in deze import."));
+      if(!live&&(destinationPage>1||report.destinations_limited)){
+        const controls=element("div");
+        controls.className="traffic-choices";
+        const previous=reportButton("Vorige bestemmingen",()=>loadReport(destinationPage-1));
+        const next=reportButton("Meer bestemmingen",()=>loadReport(destinationPage+1));
+        previous.disabled=destinationPage===1;
+        next.disabled=!report.destinations_limited;
+        controls.append(previous,element("span","Pagina "+destinationPage),next);
+        destination.append(controls);
+      }
     }
-    if(kind!=="compare"&&report.rows.length>1){
-      panel("Verkeer per meetpunt").append(...trafficTable(["Meetpunt","Download","Upload","Totaal"],report.rows,
-        row=>[row.label||row.source,row.rx,row.tx,pair(row)],"Meetpunten"));
+    if(kind!=="compare"&&report.rows.length){
+      if(kind==="peer"){
+        panel("Verkeer per IP-adres").append(...trafficTable(["IP-adres","Naam","IP-info","Download","Upload","Totaal"],report.rows,
+          row=>[row.source,row.dns_name||row.router_host?.name||row.label,ipSummary(row.ipinfo),row.rx,row.tx,pair(row)],
+          "IP-adressen",(row,i)=>i===2?ipCell(row,live):undefined));
+      }else if(!source&&(kind==="app"||report.rows.length>1)){
+        const isApp=kind==="app";
+        panel(isApp?"Verkeer per app":"Verkeer per meetpunt").append(...trafficTable([isApp?"App":"Meetpunt","Download","Upload","Totaal"],report.rows,
+          row=>[row.label||row.source,row.rx,row.tx,pair(row)],isApp?"Apps":"Meetpunten",
+          (row,i)=>i===0?reportButton(row.label||row.source,()=>drillDown(row)):undefined));
+      }
     }
     if(origin.value!=="import"&&period==="day"&&date.value===trafficDate())fallback(snapshot);
   }
-  async function loadReport(){
+  async function loadReport(page=1){
+    destinationPage=typeof page==="number"?page:1;
     const current=++generation;
     for(const group of [tabs,periods])for(const button of group.children)
       button.setAttribute("aria-pressed",String(button.dataset.key===(group===tabs?kind:period)));
@@ -538,7 +599,7 @@ async function loadBandwidth(section) {
     if(!section.isConnected||current!==generation)return;
     if(origin.value!=="live"&&(!report||(!report.buckets.length&&!report.rows.length&&!report.destinations.length
         &&!report.router_buckets?.length&&!report.modem_buckets?.length))){
-      const stored=await getJSON("api/bandwidth/report?"+params).catch(()=>null);
+      const stored=await getJSON("api/bandwidth/report?"+new URLSearchParams({...Object.fromEntries(params),page:destinationPage})).catch(()=>null);
       if(!section.isConnected||current!==generation)return;
       if(valid(stored)&&stored.status==="reported"){
         if(current===1&&!stored.buckets.length&&/^\d{4}-\d{2}-\d{2}T\d{2}$/.test(stored.last||"")&&stored.last.slice(0,10)!==date.value){
@@ -745,13 +806,17 @@ async function loadSecurity(section) {
     const table=makeTable(["Check","Result"]);
     for(const row of data.checks) addRow(table.rows,[row.key.replaceAll("_"," "),row.status]);
     section.append(table.wrapper);
+  } catch {
+    section.append(element("p","Runtime security checks unavailable."));
+  }
+  try {
     const cves=await getJSON("api/security/cves");
     section.append(element("h3","Central CVE inventory"),element("p",cves.scope||cves.status));
     const scan=makeTable(["App","Scan status","Running image","Critical","High","Medium","Low"]);
     for(const row of cves.apps)addRow(scan.rows,[row.slug,row.status,row.running_identity??"Unavailable",...["critical","high","medium","low"].map(k=>String(row.counts?.[k]??"—"))]);
     section.append(measurementChart("Reported CVE findings per app",cves.apps.filter(r=>["findings","no_findings_reported"].includes(r.status)).map(r=>({label:r.slug,...r.counts})),[{key:"critical",label:"Critical"},{key:"high",label:"High"},{key:"medium",label:"Medium"},{key:"low",label:"Low"}],v=>v.toFixed(0)),scan.wrapper);
   } catch {
-    section.append(element("p","Runtime security checks unavailable."));
+    section.append(element("p","CVE evidence unavailable."));
   }
 
   try {
@@ -1027,20 +1092,23 @@ async function loadMigration(section) {
 
 async function loadNetwork(section){
   try{
-    const data=await getJSON("api/network");
+    const data=await getJSON("api/network").catch(()=>({scope:"Network totals unavailable.",traffic:[]}));
     section.append(element("p",data.scope));
     const table=makeTable(["Source","Period","Download","Upload"]);
     for(const row of data.traffic)addRow(table.rows,[row.source==="openwrt"?"OpenWrt":"Upstream modem",row.period,formatBytes(row.rx),formatBytes(row.tx)]);
     section.append(table.wrapper);
     const prefs=data.preferences;
+    if(prefs?.budget){
     section.append(element("p","Budget display source: "+prefs.budget.source+" · Warning preference: "+prefs.budget.warn_percent+"% · Reset day: "+prefs.budget.reset_day));
-    section.append(element("p",prefs.budget.scope),element("p","Pending legacy preferences: "+prefs.pending_preferences.length));
-    const dns=await getJSON("api/network/dns");
+    section.append(element("p",prefs.budget.scope),element("p","Pending legacy preferences: "+(prefs.pending_preferences?.length??0)));
+    }
+    const dns=await getJSON("api/network/dns").catch(()=>({status:"unavailable",results:[]}));
     section.append(element("h3","NextDNS direct checks"),element("p",dns.status.replaceAll("_"," ")));
     const dnsTable=makeTable(["Method","Replies","Average","Jitter"]);
     for(const row of dns.results)addRow(dnsTable.rows,[row.method,String(row.received??"—")+" / "+String(row.sent??"—"),row.avg_ms==null?"Unavailable":row.avg_ms+" ms",row.jitter_ms==null?"Unavailable":row.jitter_ms+" ms"]);
     section.append(measurementChart("NextDNS latency and jitter",dns.results.map(r=>({...r,label:r.method})),[{key:"avg_ms",label:"Latency"},{key:"jitter_ms",label:"Jitter"}],v=>v.toFixed(1)+" ms"),dnsTable.wrapper);
-    const config=await getJSON("api/network/dns/settings");
+    const config=await getJSON("api/network/dns/settings").catch(()=>null);
+    if(config){
     const profile=element("input");profile.type="password";profile.placeholder="NextDNS profile ID";profile.setAttribute("aria-label","NextDNS profile ID");
     const primary=element("input");primary.value=config.ipv4_primary||"";primary.placeholder="Primary IPv4";primary.setAttribute("aria-label","Primary IPv4");
     const secondary=element("input");secondary.value=config.ipv4_secondary||"";secondary.placeholder="Secondary IPv4";secondary.setAttribute("aria-label","Secondary IPv4");
@@ -1059,13 +1127,14 @@ async function loadNetwork(section){
     }
     save.addEventListener("click",()=>update(true));disable.addEventListener("click",()=>update(false));
     section.append(profile,primary,secondary,save,disable,message);
-    const router=await getJSON("api/network/router");
+    }else section.append(element("p","NextDNS settings unavailable."));
+    const router=await getJSON("api/network/router").catch(()=>({status:"unavailable"}));
     section.append(element("h3","Direct OpenWrt WAN"),element("p",router.status.replaceAll("_"," ")));
     if(router.status==="reported")section.append(element("p",router.scope+" · RX "+formatBytes(router.rx)+" · TX "+formatBytes(router.tx)));
-    const modem=await getJSON("api/network/zyxel");
+    const modem=await getJSON("api/network/zyxel").catch(()=>({status:"unavailable"}));
     section.append(element("h3","Direct Zyxel WAN"),element("p",modem.status.replaceAll("_"," ")));
     const modemTable=makeTable(["Interface","Download counter","Upload counter"]);
-    for(const row of modem.interfaces)addRow(modemTable.rows,[row.name,formatBytes(row.rx),formatBytes(row.tx)]);
+    for(const row of modem.interfaces||[])addRow(modemTable.rows,[row.name,formatBytes(row.rx),formatBytes(row.tx)]);
     section.append(modemTable.wrapper);
   }catch{section.append(element("p","Network measurements unavailable."));}
 }

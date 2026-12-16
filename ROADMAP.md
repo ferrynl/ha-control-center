@@ -1,5 +1,9 @@
 # Home Control Center roadmap
 
+## Beta 18
+
+Bandwidth adds direct app drill-down and IP-info from the imported cache or existing HA Bandwidth ingress. Browser fixtures cover all dashboard pages, including independent network and security source failures. Real HAOS collector and ingress acceptance remains open.
+
 ## Beta 17
 
 Traffic & bandwidth supports date-based exploration, source drill-down, WAN comparison, CSV export and sortable destinations. It reads the installed HA Bandwidth app through Home Assistant ingress or the active migration snapshot. Live ingress, source and destination coverage, and pre-cutover history continuity still need verification on actual HAOS in [#4](https://github.com/ferrynl/ha-control-center/issues/4) and [#36](https://github.com/ferrynl/ha-control-center/issues/36).

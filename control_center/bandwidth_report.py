@@ -33,7 +33,30 @@ def address_scope(address):
     return "Publiek IP" if ip.is_global and not ip.is_multicast else "Lokaal / speciaal IP"
 
 
-def report(path, day, period, kind, source=""):
+def add_ipinfo(db, rows, address_key):
+    """Attach the imported ASN cache to the displayed public addresses."""
+    addresses = sorted({row[address_key] for row in rows
+                        if address_scope(row[address_key]) == "Publiek IP"})
+    if not addresses or not db.execute(
+        "SELECT 1 FROM sqlite_schema WHERE name='bandwidth_ipinfo_cache' AND type='table'"
+    ).fetchone():
+        return
+    placeholders = ",".join("?" for _ in addresses)
+    # The statement uses only generated placeholders. Address values are bound separately.
+    # nosemgrep: python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query
+    cached = db.execute(
+        f"SELECT ip, asn, as_name, as_domain FROM bandwidth_ipinfo_cache WHERE ip IN ({placeholders})",
+        addresses,
+    )
+    by_ip = {row["ip"]: {key: row[key][:255] for key in ("asn", "as_name", "as_domain")}
+             for row in cached}
+    for row in rows:
+        info = by_ip.get(row[address_key])
+        if info and any(info.values()):
+            row["ipinfo"] = info
+
+
+def report(path, day, period, kind, source="", page=1):
     start, stop = bounds(day, period)
     result = {
         "status": "unavailable", "start": start.isoformat(),
@@ -80,6 +103,8 @@ def report(path, day, period, kind, source=""):
                 GROUP BY bucket ORDER BY bucket
             """, (PERIODS[period], *where, source, source))]
             result["status"] = "reported"
+            if kind == "peer":
+                add_ipinfo(db, result["rows"], "source")
             if kind != "host" and (kind != "app" or not source):
                 return result
             if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='bandwidth_destinations' AND type='table'").fetchone():
@@ -91,8 +116,8 @@ def report(path, day, period, kind, source=""):
                 FROM bandwidth_destinations WHERE day >= ? AND day < ?
                     AND (app = ? OR (? AND app GLOB '@host:*'))
                 GROUP BY ip, protocol, port, domain, evidence
-                ORDER BY SUM(rx + tx) DESC, ip, protocol, port, domain, evidence LIMIT 101
-            """, (begin, end, owner, all_host)).fetchall()
+                ORDER BY SUM(rx + tx) DESC, ip, protocol, port, domain, evidence LIMIT 101 OFFSET ?
+            """, (begin, end, owner, all_host, (page - 1) * 100)).fetchall()
             result["destinations"] = [
                 {**dict(row), "scope": address_scope(row["ip"]),
                  "protocol": PROTOCOLS.get(row["protocol"], f"IP {row['protocol']}")}
@@ -100,6 +125,8 @@ def report(path, day, period, kind, source=""):
             ]
             result["destinations_status"] = "reported"
             result["destinations_limited"] = len(rows) > 100
+            result["destinations_page"] = page
+            add_ipinfo(db, result["destinations"], "ip")
     except (OSError, sqlite3.Error):
         # Destination queries may time out on large imports; keep available period totals.
         return result
