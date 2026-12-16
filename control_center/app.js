@@ -421,6 +421,19 @@ async function loadSecurity(section) {
   } catch {
     section.append(element("p","Runtime security checks unavailable."));
   }
+
+  try {
+    const imported=await getJSON("api/imported-history");
+    const observations=imported.security_observations||[];
+    if(!section.isConnected||!observations.length)return;
+    const table=makeTable(["Observed at","Source version","CVE evidence","Findings","Fixable"]);
+    for(const row of observations){
+      addRow(table.rows,[new Date(row.sampled_at*1000).toLocaleString(),row.build.version??"—",row.cve.status.replaceAll("_"," "),String(row.cve.total??"—"),String(row.cve.fixable??"—")]);
+    }
+    section.append(element("h3","Imported Security Center observations"),table.wrapper);
+  } catch {
+    if(section.isConnected)section.append(element("p","Imported security observations unavailable."));
+  }
 }
 
 async function loadMigration(section) {
@@ -470,6 +483,13 @@ async function loadMigration(section) {
     const file=element("input");file.type="file";file.setAttribute("aria-label","Backup file");
     const button=element("button","Run migration preview");button.type="button";
     const result=element("p");result.setAttribute("role","status");
+    function coverageText(payload){
+      const coverage=payload.bandwidth_coverage;
+      if(!coverage)return "";
+      const imported=Object.entries(coverage.imported_tables).map(([name, count])=>name+" ("+count+" rows)").join(", ");
+      const omitted=coverage.unsupported_tables.join(", ");
+      return " Imported table coverage: "+imported+". Unsupported tables: "+coverage.unsupported_table_count+(omitted?" ("+omitted+")":"")+".";
+    }
     button.addEventListener("click",async()=>{
       if(!file.files.length){result.textContent="Select a backup first.";return;}
       const selected=file.files[0], kind=source.value, max=kind==="bandwidth"?1024*1024*1024:16*1024*1024;
@@ -480,7 +500,7 @@ async function loadMigration(section) {
         if(!response.ok)throw Error();
         const data=await response.json();
         approved={file:selected,kind};refreshActions();
-        result.textContent="Preview passed: "+data.bandwidth_rows+" traffic rows, "+data.performance_rows+" performance rows. Nothing imported.";
+        result.textContent="Preview passed: "+data.bandwidth_rows+" traffic rows, "+data.performance_rows+" performance rows. Nothing imported."+coverageText(data);
       }catch{result.textContent="Preview failed. Check backup format and available space.";}
       finally{button.disabled=false;}
     });
@@ -514,7 +534,7 @@ async function loadMigration(section) {
     rollback.addEventListener("click",()=>operation("rollback"));
     restore.addEventListener("click",()=>operation("restore"));
     refreshActions();
-    section.append(file,button,commit,rollback,restore,result,element("p","Imports cover supported traffic and performance history only."));
+    section.append(file,button,commit,rollback,restore,result,element("p","Review the preview for supported history and excluded tables."));
     section.append(element("h3","Local migration (no download/upload)"),element("p","A source app must explicitly prepare a local snapshot first. Supported bandwidth tables and performance history are validated and copied. Unknown tables are excluded."));
     const localStatus=element("p");localStatus.setAttribute("role","status");
     const localTable=makeTable(["Source","Local snapshot","Size","Imported history"]);
@@ -548,6 +568,7 @@ async function loadMigration(section) {
         await refreshLocalSources();
         if(action==="local-preview"&&source.value===kind&&!states[kind]?.active&&!states[kind]?.archived)localApproved={kind,digest:payload.snapshot_sha256};
         localStatus.textContent=(action==="local-preview"?"Preview passed: ":"Import completed: ")+payload.bandwidth_rows+" traffic rows, "+payload.performance_rows+" performance rows."; 
+        localStatus.textContent+=coverageText(payload);
         if(payload.traffic_verified)localStatus.textContent+=" · Traffic totals verified: "+formatBytes(payload.traffic_rx_bytes)+" download / "+formatBytes(payload.traffic_tx_bytes)+" upload.";
         localStatus.textContent+=" Source: "+formatBytes(payload.source_bytes)+" · imported: "+formatBytes(payload.imported_bytes)+". "+payload.scope;
         if(payload.destinations?.verified)localStatus.textContent+=" · Destinations verified: "+payload.destinations.rows+" rows.";
@@ -704,8 +725,8 @@ async function loadHealth(section){
   const checks=await Promise.allSettled(["api/network/dns","api/network/router","api/network/zyxel"].map(getJSON));
   if(!section.isConnected)return;
   const [dns,router,modem]=checks.map(r=>r.status==="fulfilled"?r.value:null);
-  const table=makeTable(["Check","Result"]);
-  for(const [name,value] of [["NextDNS",dns],["OpenWrt",router],["Zyxel",modem]])addRow(table.rows,[name,value?.status||"Unavailable"]);
+  const table=makeTable(["Check","Result","Checked at"]);
+  for(const [name,value] of [["NextDNS",dns],["OpenWrt",router],["Zyxel",modem]])addRow(table.rows,[name,value?.status||"Unavailable",value?.checked_at||"Unavailable"]);
   section.append(element("h2","Network health"),table.wrapper);
   const rows=(dns?.results||[]).map(r=>({...r,label:r.method,loss:Number.isFinite(r.sent)&&Number.isFinite(r.received)&&r.sent>0&&r.received>=0&&r.received<=r.sent?100*(r.sent-r.received)/r.sent:null}));
   section.append(measurementChart("NextDNS latency and jitter",rows,[{key:"avg_ms",label:"Latency"},{key:"jitter_ms",label:"Jitter"}],v=>v.toFixed(1)+" ms"),measurementChart("DNS unanswered queries",rows,[{key:"loss",label:"Unanswered"}],v=>v.toFixed(0)+"%"));

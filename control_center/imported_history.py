@@ -1,6 +1,7 @@
 """Read the validated migration database for the administrator dashboard."""
 from contextlib import closing
 from pathlib import Path
+import json
 import sqlite3
 
 from .migrate_history import FORMAT_VERSION
@@ -29,6 +30,17 @@ def read_import(path):
                 ORDER BY sampled_at DESC LIMIT ?
             """, (RECENT_ROWS,))
             performance = [dict(row) for row in metrics]
-        return {"status": "reported", "bandwidth": bandwidth, "performance": performance}
-    except (OSError, sqlite3.Error):
+            result = {"status": "reported", "bandwidth": bandwidth, "performance": performance}
+            if db.execute(
+                "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='security_observations'"
+            ).fetchone():
+                result["security_observations"] = [
+                    {"sampled_at": row["sampled_at"], **json.loads(row["payload"])}
+                    for row in db.execute(
+                        "SELECT sampled_at, payload FROM security_observations "
+                        "ORDER BY sampled_at DESC LIMIT ?", (RECENT_ROWS,)
+                    )
+                ]
+        return result
+    except (OSError, sqlite3.Error, ValueError, TypeError):
         return {"status": "unavailable"}

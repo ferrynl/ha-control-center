@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from contextlib import closing
 from control_center.migrate_history import migrate
+from control_center.imported_history import read_import
 
 class SecurityMigrationIntegration(unittest.TestCase):
     def test_scoped_verified_history(self):
@@ -22,6 +23,8 @@ class SecurityMigrationIntegration(unittest.TestCase):
                 self.assertNotIn("secret",payload)
                 self.assertEqual(payload["checks"],{"non_root":"ok"})
                 self.assertEqual(target.execute("SELECT cpu,ram,swap FROM security_performance").fetchone(),(5,10,0))
+            observed = read_import(output)["security_observations"]
+            self.assertEqual(observed, [{"sampled_at": 123, **payload}])
             self.assertEqual(path.read_bytes(),before)
     def test_invalid_security_history_does_not_publish(self):
         with tempfile.TemporaryDirectory() as work:

@@ -103,5 +103,7 @@ class MigrationStore:
                 result["status"]="unavailable"
                 return result
             result[key]=data[key]
+            if source == "security" and "security_observations" in data:
+                result["security_observations"] = data["security_observations"]
             result["status"]="reported"
         return result
