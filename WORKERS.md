@@ -46,3 +46,34 @@ Trivy needs vulnerability database access. A writable mount at
 Run a new scan with the beta 19 CVE worker to populate searchable details.
 Older reports with totals remain visible in scan coverage. Scan execution,
 worker permissions and the resulting app coverage need verification on actual HAOS.
+
+## Start scans from Security checks
+
+Use the beta 20 CVE worker with `--control --output /evidence/cve.json`.
+Keep it running with the same Docker socket and evidence mount described above.
+For example, after provisioning the host evidence directory:
+
+```bash
+docker run -d --restart unless-stopped --name control-center-cve \
+  --group-add "$(stat -c '%g' /var/run/docker.sock)" \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v "$EVIDENCE_DIR:/evidence" \
+  "ghcr.io/ferrynl/ha-control-center-cve-worker-$ARCH:0.2.0-beta.20" \
+  --control --output /evidence/cve.json
+```
+
+Use the same architecture and host evidence path as in the worker setup above.
+Use one CVE worker per evidence directory. In control mode it scans on startup
+and every six hours, accepts manual scan requests, and maintains `docker.json`
+on the same mount. A separate Docker inventory worker is optional in this mode.
+
+On HAOS, Control Center connects to `/share/control-center-evidence/scan.sock`
+through its existing read-only mount. For standalone installations set
+`CC_SCAN_SOCKET` to the equivalent path in the web container. Both processes
+must use the same service UID. The evidence directory and scanner socket must
+be owned by that UID. The web container relies on the control socket and its
+read-only snapshots. The Docker socket remains mounted only in the worker.
+
+After installation, **Security checks → Scan starten** requests a scan and
+shows its status. **Resultaten vernieuwen** rereads the existing results.
+`--once` still produces a manual snapshot and exits without a control listener.

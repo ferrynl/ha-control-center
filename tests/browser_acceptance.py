@@ -24,6 +24,16 @@ def route(request):
         request.fulfill(status=503, body="Unavailable")
     elif name == "api/security":
         request.fulfill(status=503, body="Unavailable")
+    elif name == "api/security/scan":
+        page = request.request.frame.page
+        if request.request.method == "POST":
+            assert request.request.headers["x-cc-scan"] == "start"
+            page.scan_requested = True
+            request.fulfill(status=202, json={"state": "running", "accepted": True})
+        elif getattr(page, "scan_requested", False):
+            request.fulfill(json={"state": "completed", "finished_at": 1797148800, "scanned": 2, "failed": 0})
+        else:
+            request.fulfill(json={"state": "idle"})
     elif name.startswith("api/security/findings?"):
         query = parse_qs(urlsplit(request.request.url).query)
         rows = [
@@ -208,6 +218,12 @@ with sync_playwright() as p:
         page.get_by_role("heading", name="Central CVE inventory").wait_for()
         page.get_by_text("Runtime security checks unavailable.").wait_for()
         security = page.locator("#module-security")
+        security.get_by_role("button", name="Scan starten").click()
+        security.get_by_text("Beveiligingsscan bezig…", exact=True).wait_for()
+        assert security.get_by_role("button", name="Scan starten").is_disabled()
+        security.get_by_text("2 gescand, 0 mislukt.", exact=False).wait_for()
+        security.get_by_role("button", name="Resultaten vernieuwen").click()
+
         security.get_by_role("link", name="CVE-2026-1234").wait_for()
         assert security.get_by_role("link", name="CVE-2026-1234").get_attribute("href") == "https://nvd.nist.gov/vuln/detail/CVE-2026-1234"
         security.get_by_label("CVE, app of pakket").fill("openssl TLS")

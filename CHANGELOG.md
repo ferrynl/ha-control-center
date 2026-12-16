@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.0-beta.20](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.20)
+
+- Start a vulnerability scan from Security checks and follow its status without leaving the dashboard.
+- Refresh the security findings and CVE inventory when the scan completes or on demand.
+- Send only fixed commands over a service-owned local socket to the optional scanner worker. A worker handles one scan at a time and refreshes the running image inventory.
+
 ## [0.2.0-beta.19](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.19)
 
 - Search individual scan findings by advisory ID, app, package, version and title. Filter by severity and fix availability, sort and page through results.

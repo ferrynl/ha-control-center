@@ -5,11 +5,12 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
-from .docker_worker import read
+from .docker_worker import collect as docker_inventory, read
 from .cve_trivy import DIGEST, convert
 from .cve_inventory import MAX_SNAPSHOT_BYTES
 from .storage_inventory import valid_slug
 from .evidence_io import publish
+from .scan_control import SOCKET_NAME, serve
 
 def scan(digest):
     if not DIGEST.fullmatch(digest):raise ValueError("Invalid image ID")
@@ -49,7 +50,35 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--output",required=True)
     parser.add_argument("--once",action="store_true")
+    parser.add_argument("--control",action="store_true",help="Accept local scan requests beside the output file")
     args=parser.parse_args()
+    if args.control:
+        if args.once:
+            parser.error("--control requires a persistent worker")
+        output = Path(args.output)
+        inventory = output.with_name("docker.json")
+        if output.name != "cve.json":
+            parser.error("--control requires an output named cve.json")
+
+        def refresh_inventory():
+            data = docker_inventory()
+            publish(inventory, data)
+            return data["status"] == "partial"
+
+        def run_scan():
+            data = collect()
+            succeeded = sum(row["status"] == "completed" for row in data["apps"])
+            failed = len(data["apps"]) - succeeded
+            identities_ready = refresh_inventory()
+            if succeeded or not data["apps"]:
+                publish(output, data)
+            state = "failed" if not identities_ready or (failed and not succeeded) else (
+                "partial" if failed else "completed"
+            )
+            return {"state": state, "scanned": succeeded, "failed": failed}
+
+        serve(output.with_name(SOCKET_NAME), run_scan, refresh_inventory)
+        return
     while True:
         try:data=collect()
         except (OSError,ValueError,AttributeError):data={"sampled_at":time.time(),"apps":[]}
