@@ -16,7 +16,7 @@ from . import VERSION
 from .evidence_io import SHARED_EVIDENCE_DIRECTORY
 
 SOCKET_NAME = "scan.sock"
-MAX_REPLY_BYTES = 128 * 1024
+MAX_REPLY_BYTES = 256 * 1024
 SCAN_INTERVAL = 21600
 INVENTORY_INTERVAL = 3600
 LOGGER = logging.getLogger(__name__)
