@@ -1,5 +1,14 @@
 # Release evidence
 
+## 0.2.0-beta.27
+
+- Tested source revision `8a05cfddd6c24e80d4ad62b1da11131b5299e9a6`. Foundation, Security First, CodeQL and Engineering Quality succeeded on that commit.
+- Native web, CVE worker and Docker worker images were published and their architecture and source revision verified. [Publication workflow](https://github.com/ferrynl/ha-control-center/actions/runs/49893543589)
+- AMD64 web image digest `sha256:a435bfcf97c3214166bc956541f1daa6bfacaeb0d8a8a8da08a81328b8b90c84`.
+- ARM64 web image digest `sha256:43f769a95da711a460fca6d44efc89506d2434c91d1ff80fdedef9b393d26976`.
+- The [experimental catalogue](https://github.com/ferrynl/ha-apps/pull/137) and [prerelease](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.27) use the verified images.
+- Physical HAOS scan and timeline acceptance remain in #54 and #61.
+
 ## 0.2.0-beta.26
 
 - Tested source revision `0c17e482525149f377e3abe9887e0129046a53d7`. Foundation, Security First, CodeQL and Engineering Quality succeeded on that commit.
