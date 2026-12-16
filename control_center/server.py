@@ -17,6 +17,7 @@ from .monitor_history import MonitorHistory, RETENTION_SECONDS
 from .database_history import DatabaseHistory
 from .cve_inventory import correlate, read as read_cves, search as search_cves
 from .cve_trivy import SEVERITIES
+from .scan_control import ask_worker
 from .docker_storage import merge as merge_docker
 from .docker_snapshot import read_snapshot as read_docker
 from .network_bridge import NetworkMonitor
@@ -63,6 +64,21 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.client_address[0] != "172.30.32.2":
             self.send_error(403)
+            return
+        if self.path == "/api/security/scan":
+            if self.headers.get("X-CC-Scan") != "start" or not empty_request(self):
+                self.close_connection = True
+                self.send_error(400, "Invalid scan request")
+                return
+            result = ask_worker("start")
+            status = 202 if result.get("accepted") else (503 if result["state"] == "unavailable" else 409)
+            body = self.encode_json(result)
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
             return
         if self.path == "/api/network/dns/settings":
             if self.headers.get("X-CC-Migration")!="dns-save" or self.headers.get("Content-Type")!="application/octet-stream" or self.headers.get("Transfer-Encoding"):
@@ -267,6 +283,9 @@ class Handler(BaseHTTPRequestHandler):
             kind = "application/json"
         elif path == "/api/performance":
             body = self.encode_json(self.performance.snapshot)
+            kind = "application/json"
+        elif path == "/api/security/scan":
+            body = self.encode_json(ask_worker("status"))
             kind = "application/json"
         elif path == "/api/security/findings":
             try:

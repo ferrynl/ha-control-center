@@ -959,10 +959,98 @@ function vulnerabilitySearch(section) {
   previous.addEventListener("click",()=>search(page-1));
   next.addEventListener("click",()=>search(page+1));
   search(1);
+  return () => search(1);
+}
+
+function securityScanControls(section,refreshFindings){
+  const toolbar=element("div");
+  toolbar.className="security-page";
+  const start=element("button","Scan starten");
+  const refresh=element("button","Resultaten vernieuwen");
+  start.type=refresh.type="button";
+  start.disabled=true;
+  const status=element("p","Scanworker controleren…");
+  status.setAttribute("role","status");
+  toolbar.append(start,refresh);
+  section.prepend(toolbar,status);
+  let busy=false, timer, lastFinished;
+  const states={
+    idle:"De scanworker is klaar.",
+    running:"Beveiligingsscan bezig…",
+    completed:"Beveiligingsscan voltooid.",
+    partial:"Beveiligingsscan voltooid. Een deel van de apps kon niet worden gescand.",
+    failed:"Beveiligingsscan mislukt. Controleer de scanworker.",
+    unavailable:"Scan starten is niet beschikbaar. Start de CVE-worker met --control.",
+  };
+  function render(data){
+    start.disabled=busy||!["idle","completed","partial","failed"].includes(data.state);
+    let label=states[data.state]||states.unavailable;
+    if(data.state==="running"&&lastFinished===undefined)lastFinished=null;
+    if(data.state!=="running"&&Number.isFinite(data.finished_at)){
+      label+=" "+new Date(data.finished_at*1000).toLocaleString("nl-NL")+".";
+      if(Number.isFinite(data.scanned)&&Number.isFinite(data.failed))
+        label+=" "+data.scanned+" gescand, "+data.failed+" mislukt.";
+      if(lastFinished!==undefined&&lastFinished!==data.finished_at)refreshFindings();
+      lastFinished=data.finished_at;
+    }
+    status.textContent=label;
+  }
+  async function check(){
+    if(!section.isConnected||busy)return;
+    busy=true;
+    const data=await getJSON("api/security/scan").catch(()=>({state:"unavailable"}));
+    busy=false;
+    if(!section.isConnected)return;
+    render(data);
+    schedule(data.state==="running"?2000:10000);
+  }
+  function schedule(delay){
+    clearTimeout(timer);
+    timer=setTimeout(check,delay);
+  }
+  start.addEventListener("click",async()=>{
+    if(busy)return;
+    busy=true;start.disabled=true;clearTimeout(timer);
+    status.textContent="Scan aanvragen…";
+    let data;
+    try{
+      const response=await fetch("api/security/scan",{
+        method:"POST",headers:{"X-CC-Scan":"start"},signal:AbortSignal.timeout(6000),
+      });
+      data=await response.json();
+    }catch{data={state:"unavailable"};}
+    busy=false;
+    if(!section.isConnected)return;
+    render(data);
+    schedule(data.state==="running"?2000:10000);
+  });
+  refresh.addEventListener("click",()=>{
+    refreshFindings();
+    check();
+  });
+  check();
+}
+
+async function loadCveCoverage(panel) {
+  try {
+    const cves=await getJSON("api/security/cves");
+    if(!panel.isConnected)return;
+    const scan=makeTable(["App","Scan status","Running image","Critical","High","Medium","Low"]);
+    for(const row of cves.apps)addRow(scan.rows,[row.slug,row.status,row.running_identity??"Unavailable",...["critical","high","medium","low"].map(k=>String(row.counts?.[k]??"—"))]);
+    panel.replaceChildren(element("h3","Central CVE inventory"),element("p",cves.scope||cves.status),measurementChart("Reported CVE findings per app",cves.apps.filter(r=>["findings","no_findings_reported"].includes(r.status)).map(r=>({label:r.slug,...r.counts})),[{key:"critical",label:"Critical"},{key:"high",label:"High"},{key:"medium",label:"Medium"},{key:"low",label:"Low"}],v=>v.toFixed(0)),scan.wrapper);
+  } catch {
+    if(panel.isConnected)panel.replaceChildren(element("p","CVE evidence unavailable."));
+  }
 }
 
 async function loadSecurity(section) {
-  vulnerabilitySearch(section);
+  const refreshFindings=vulnerabilitySearch(section);
+  const coverage=element("div");
+  function refreshSecurity(){
+    refreshFindings();
+    loadCveCoverage(coverage);
+  }
+  securityScanControls(section,refreshSecurity);
   try {
     const data=await getJSON("api/security");
     section.append(element("p",data.scope));
@@ -972,15 +1060,9 @@ async function loadSecurity(section) {
   } catch {
     section.append(element("p","Runtime security checks unavailable."));
   }
-  try {
-    const cves=await getJSON("api/security/cves");
-    section.append(element("h3","Central CVE inventory"),element("p",cves.scope||cves.status));
-    const scan=makeTable(["App","Scan status","Running image","Critical","High","Medium","Low"]);
-    for(const row of cves.apps)addRow(scan.rows,[row.slug,row.status,row.running_identity??"Unavailable",...["critical","high","medium","low"].map(k=>String(row.counts?.[k]??"—"))]);
-    section.append(measurementChart("Reported CVE findings per app",cves.apps.filter(r=>["findings","no_findings_reported"].includes(r.status)).map(r=>({label:r.slug,...r.counts})),[{key:"critical",label:"Critical"},{key:"high",label:"High"},{key:"medium",label:"Medium"},{key:"low",label:"Low"}],v=>v.toFixed(0)),scan.wrapper);
-  } catch {
-    section.append(element("p","CVE evidence unavailable."));
-  }
+
+  section.append(coverage);
+  loadCveCoverage(coverage);
 
   try {
     const imported=await getJSON("api/imported-history");
