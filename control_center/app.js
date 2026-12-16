@@ -1285,6 +1285,9 @@ async function loadCveCoverage(panel, appName, selectApp) {
     coverage.append(element("summary","Scandekking per app ("+cves.apps.length+")"),scan.wrapper);
     panel.replaceChildren(element("h3","Central CVE inventory"),
       element("p","Nul betekent dat Trivy geen bekende CVE’s meldde binnen de gedetecteerde pakketten."));
+    if(cves.apps.some(row=>row.running_identity==="matched"&&row.counts&&row.packages==null)){
+      panel.append(element("p","Voor sommige gekoppelde scans ontbreekt het pakketaantal. Werk de CVE-worker bij en voer een nieuwe scan uit om het actuele pakketbewijs op te halen."));
+    }
     if(ranked.length)panel.append(element("h3","Apps met de ernstigste bevindingen"),ranking.wrapper);
     panel.append(coverage);
   } catch {
