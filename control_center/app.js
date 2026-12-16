@@ -421,6 +421,19 @@ async function loadSecurity(section) {
   } catch {
     section.append(element("p","Runtime security checks unavailable."));
   }
+
+  try {
+    const imported=await getJSON("api/imported-history");
+    const observations=imported.security_observations||[];
+    if(!section.isConnected||!observations.length)return;
+    const table=makeTable(["Observed at","Source version","CVE evidence","Findings","Fixable"]);
+    for(const row of observations){
+      addRow(table.rows,[new Date(row.sampled_at*1000).toLocaleString(),row.build.version??"—",row.cve.status.replaceAll("_"," "),String(row.cve.total??"—"),String(row.cve.fixable??"—")]);
+    }
+    section.append(element("h3","Imported Security Center observations"),table.wrapper);
+  } catch {
+    if(section.isConnected)section.append(element("p","Imported security observations unavailable."));
+  }
 }
 
 async function loadMigration(section) {
@@ -470,6 +483,13 @@ async function loadMigration(section) {
     const file=element("input");file.type="file";file.setAttribute("aria-label","Backup file");
     const button=element("button","Run migration preview");button.type="button";
     const result=element("p");result.setAttribute("role","status");
+    function coverageText(payload){
+      const coverage=payload.bandwidth_coverage;
+      if(!coverage)return "";
+      const imported=Object.entries(coverage.imported_tables).map(([name, count])=>name+" ("+count+" rows)").join(", ");
+      const omitted=coverage.unsupported_tables.join(", ");
+      return " Imported table coverage: "+imported+". Unsupported tables: "+coverage.unsupported_table_count+(omitted?" ("+omitted+")":"")+".";
+    }
     button.addEventListener("click",async()=>{
       if(!file.files.length){result.textContent="Select a backup first.";return;}
       const selected=file.files[0], kind=source.value, max=kind==="bandwidth"?1024*1024*1024:16*1024*1024;
@@ -480,7 +500,7 @@ async function loadMigration(section) {
         if(!response.ok)throw Error();
         const data=await response.json();
         approved={file:selected,kind};refreshActions();
-        result.textContent="Preview passed: "+data.bandwidth_rows+" traffic rows, "+data.performance_rows+" performance rows. Nothing imported.";
+        result.textContent="Preview passed: "+data.bandwidth_rows+" traffic rows, "+data.performance_rows+" performance rows. Nothing imported."+coverageText(data);
       }catch{result.textContent="Preview failed. Check backup format and available space.";}
       finally{button.disabled=false;}
     });
@@ -506,6 +526,7 @@ async function loadMigration(section) {
         if(!response.ok)throw Error();
         const payload=await response.json();states=payload.imports;approved=null;
         result.textContent=action+" completed. Reload the page to view updated imported history.";
+        await refreshLocalSources();
       }catch{result.textContent="Operation failed; existing imports and original apps remain unchanged.";}
       finally{button.disabled=false;refreshActions();}
     }
@@ -513,13 +534,21 @@ async function loadMigration(section) {
     rollback.addEventListener("click",()=>operation("rollback"));
     restore.addEventListener("click",()=>operation("restore"));
     refreshActions();
-    section.append(file,button,commit,rollback,restore,result,element("p","Imports cover supported traffic and performance history only."));
+    section.append(file,button,commit,rollback,restore,result,element("p","Review the preview for supported history and excluded tables."));
     section.append(element("h3","Local migration (no download/upload)"),element("p","A source app must explicitly prepare a local snapshot first. Supported bandwidth tables and performance history are validated and copied. Unknown tables are excluded."));
     const localStatus=element("p");localStatus.setAttribute("role","status");
-    const localTable=makeTable(["Source","Local snapshot","Size"]);
-    for(const key of ["bandwidth","security"]){
-      const entry=data.local_sources?.[key];
-      addRow(localTable.rows,[key,entry?.status||"unavailable",formatBytes(entry?.bytes)]);
+    const localTable=makeTable(["Source","Local snapshot","Size","Imported history"]);
+    function renderLocalSources(sources){
+      localTable.rows.replaceChildren();
+      for(const key of ["bandwidth","security"]){
+        const entry=sources?.[key], state=states[key]||{};
+        addRow(localTable.rows,[key,entry?.status||"unavailable",formatBytes(entry?.bytes??null),state.active?"Imported":state.archived?"Archived":"Not imported"]);
+      }
+    }
+    renderLocalSources(data.local_sources);
+    async function refreshLocalSources(){
+      try{const current=await getJSON("api/migration");states=current.imports||{};renderLocalSources(current.local_sources);refreshActions();}
+      catch{localTable.rows.replaceChildren();for(const key of ["bandwidth","security"])addRow(localTable.rows,[key,"Status refresh failed","Unavailable","Unknown"]);}
     }
     const localPreview=element("button","Preview local snapshot");localPreview.type="button";
     const localImport=element("button","Import local snapshot");localImport.type="button";localImport.disabled=true;
@@ -536,8 +565,10 @@ async function loadMigration(section) {
         const response=await fetch("api/migration/"+action+"/"+kind,{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":action,...(action==="local-import"?{"X-CC-Snapshot-SHA256":digest}:{})}});
         if(!response.ok){localFailure="Local migration returned HTTP "+response.status+".";const detail=await response.json().catch(()=>null); if(typeof detail?.error==="string"&&detail.error.length<=240)localFailure+=" "+detail.error;throw Error();}
         const payload=await response.json();states=payload.imports;refreshActions();
+        await refreshLocalSources();
         if(action==="local-preview"&&source.value===kind&&!states[kind]?.active&&!states[kind]?.archived)localApproved={kind,digest:payload.snapshot_sha256};
         localStatus.textContent=(action==="local-preview"?"Preview passed: ":"Import completed: ")+payload.bandwidth_rows+" traffic rows, "+payload.performance_rows+" performance rows."; 
+        localStatus.textContent+=coverageText(payload);
         if(payload.traffic_verified)localStatus.textContent+=" · Traffic totals verified: "+formatBytes(payload.traffic_rx_bytes)+" download / "+formatBytes(payload.traffic_tx_bytes)+" upload.";
         localStatus.textContent+=" Source: "+formatBytes(payload.source_bytes)+" · imported: "+formatBytes(payload.imported_bytes)+". "+payload.scope;
         if(payload.destinations?.verified)localStatus.textContent+=" · Destinations verified: "+payload.destinations.rows+" rows.";
@@ -578,6 +609,7 @@ async function loadMigration(section) {
         failure="Source app did not confirm snapshot preparation.";
         const prepared=await response.json();
         if(prepared.ok!==true&&prepared.status!=="prepared")throw Error();
+        await refreshLocalSources();
         if(source.value!==selection.source||mode.value!==selection.mode||(selection.mode==="manual"&&slug.value.trim()!==selection.slug)||(selection.mode==="select"&&installed.value!==selection.slug)){
           localStatus.textContent="Snapshot prepared. Select the corresponding source before preview.";return;
         }
@@ -589,6 +621,7 @@ async function loadMigration(section) {
     const settingsFile=element("input");settingsFile.type="file";settingsFile.accept=".json";settingsFile.setAttribute("aria-label","Legacy settings JSON");
     const settingsButton=element("button","Preview settings");settingsButton.type="button";
     let reviewedSettings=null;
+    source.addEventListener("change",()=>{reviewedSettings=null;saveSettings.disabled=true;settingsResult.replaceChildren();});
     const saveSettings=element("button","Save reviewed preferences");saveSettings.type="button";saveSettings.disabled=true;
     const settingsResult=element("div");settingsResult.setAttribute("aria-live","polite");
     section.append(element("h3","Settings migration preview"),element("p","Only supported non-secret preferences are shown. Credentials and endpoints must be configured locally. Nothing is applied."),settingsFile,settingsButton,saveSettings,settingsResult);
@@ -596,10 +629,12 @@ async function loadMigration(section) {
     section.append(localSettings);
     localSettings.addEventListener("click",async()=>{
       reviewedSettings=null;saveSettings.disabled=true;localSettings.disabled=true;
+      const selectedSource=source.value;
       try{
         const response=await fetch("api/migration/settings/local-preview",{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":"settings-local-preview"},body:source.value});
         if(!response.ok)throw Error();
         const data=await response.json(),table=makeTable(["Preference","Value"]);
+        if(source.value!==selectedSource)return;
         reviewedSettings=Object.keys(data.settings).length?data.settings:null;
         saveSettings.disabled=!reviewedSettings;
         for(const [key,value] of Object.entries(data.settings))addRow(table.rows,[key,String(value)]);
@@ -623,6 +658,7 @@ async function loadMigration(section) {
       const selected=settingsFile.files[0];
       if(!selected||!selected.size||selected.size>65536){settingsResult.textContent="Select a JSON file up to 64 KiB.";return;}
       reviewedSettings=null;saveSettings.disabled=true;settingsButton.disabled=true;
+      const selectedSource=source.value;
       try{
         const response=await fetch("api/migration/settings/preview",{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":"settings-preview"},body:selected});
         if(!response.ok)throw Error();
@@ -684,8 +720,35 @@ async function loadNetwork(section){
   }catch{section.append(element("p","Network measurements unavailable."));}
 }
 
+
+async function loadHealth(section){
+  const checks=await Promise.allSettled(["api/network/dns","api/network/router","api/network/zyxel"].map(getJSON));
+  if(!section.isConnected)return;
+  const [dns,router,modem]=checks.map(r=>r.status==="fulfilled"?r.value:null);
+  const table=makeTable(["Check","Result","Checked at"]);
+  for(const [name,value] of [["NextDNS",dns],["OpenWrt",router],["Zyxel",modem]])addRow(table.rows,[name,value?.status||"Unavailable",value?.checked_at||"Unavailable"]);
+  section.append(element("h2","Network health"),table.wrapper);
+  const rows=(dns?.results||[]).map(r=>({...r,label:r.method,loss:Number.isFinite(r.sent)&&Number.isFinite(r.received)&&r.sent>0&&r.received>=0&&r.received<=r.sent?100*(r.sent-r.received)/r.sent:null}));
+  section.append(measurementChart("NextDNS latency and jitter",rows,[{key:"avg_ms",label:"Latency"},{key:"jitter_ms",label:"Jitter"}],v=>v.toFixed(1)+" ms"),measurementChart("DNS unanswered queries",rows,[{key:"loss",label:"Unanswered"}],v=>v.toFixed(0)+"%"));
+  const detail=makeTable(["Method","Replies","Latency","Jitter"]);
+  for(const r of rows)addRow(detail.rows,[r.method,String(r.received??"—")+" / "+String(r.sent??"—"),r.avg_ms==null?"Unavailable":r.avg_ms+" ms",r.jitter_ms==null?"Unavailable":r.jitter_ms+" ms"]);
+  section.append(detail.wrapper,element("p","DNS unanswered queries are not ICMP packet loss. Direct ping and persistent health history are not yet integrated."));
+  const link=element("a","Configure NextDNS in Network");link.href="#network";section.append(link);
+}
+async function loadIncidents(section){
+  const data=await getJSON("api/incidents").catch(()=>null);
+  if(!section.isConnected)return;
+  section.append(element("h2","Current collector diagnostics"),element("p","Current status only; historical router and application logs are not yet imported."));
+  if(!data){section.append(element("p","Diagnostics unavailable."));return;}
+  const filter=element("select");filter.setAttribute("aria-label","Filter diagnostic status");
+  for(const [key,label] of [["all","All"],["attention","Needs attention"]]){const o=element("option",label);o.value=key;filter.append(o);}
+  const panel=element("div");
+  function render(){const t=makeTable(["Source","Status","Checked at"]);for(const row of data.entries){if(filter.value==="attention"&&row.status==="reported")continue;addRow(t.rows,[row.source,row.status,row.checked_at||"Unavailable"]);}panel.replaceChildren(t.wrapper);}
+  filter.addEventListener("change",render);section.append(filter,panel);render();
+}
+
 const icons = {dashboard:"▦",network:"◎",bandwidth:"⇅",security:"◇",performance:"↗",storage:"▤",backups:"◫",health:"♡",incidents:"≡",migration:"⚙"};
-const loaders = {network:loadNetwork,migration:loadMigration,performance:loadPerformance,security:loadSecurity,bandwidth:loadBandwidth,backups:loadBackups,storage:section=>{loadStorage(section);loadSmart(section);}};
+const loaders = {health:loadHealth,incidents:loadIncidents,network:loadNetwork,migration:loadMigration,performance:loadPerformance,security:loadSecurity,bandwidth:loadBandwidth,backups:loadBackups,storage:section=>{loadStorage(section);loadSmart(section);}};
 let inventory = [], active = "", routeGeneration = 0;
 const sidebar = document.getElementById("sidebar");
 const toggle = document.getElementById("menu-toggle");

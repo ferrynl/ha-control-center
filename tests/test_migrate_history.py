@@ -53,6 +53,11 @@ class HistoryMigrationTests(unittest.TestCase):
             "source_bytes": sum(len(raw) for raw in originals),
             "imported_bytes": self.output.stat().st_size,
             "scope": "Traffic and performance only; other source tables are not imported.",
+            "bandwidth_coverage": {
+                "imported_tables": {"traffic": 1},
+                "unsupported_table_count": 1,
+                "unsupported_tables": ["configuration"],
+            },
         })
         self.assertEqual([path.read_bytes() for path in (self.bandwidth, self.security)], originals)
         imported = read_import(self.output)

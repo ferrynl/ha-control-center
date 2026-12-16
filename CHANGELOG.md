@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Refresh local migration snapshot and import status after operations.
+- Reset reviewed settings when switching migration source; reject stale preview responses.
+
+## 0.2.0-beta.15
+
+- Refresh snapshot and import status after migration actions and clear reviewed settings on source changes.
+- Report the imported HA Bandwidth table counts and excluded table coverage.
+- Show imported Security Center observations alongside runtime security and current CVE evidence.
+- Connect the network health and collector diagnostics pages with status, timestamps and NextDNS measurements.
+
 ## 0.2.0-beta.14
 
 - Preserve HA-Bandwidth's legitimate unknown-port sentinel (-1) for destinations without a decoded transport port, including fragmented packets.

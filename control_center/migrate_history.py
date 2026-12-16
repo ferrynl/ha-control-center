@@ -4,6 +4,7 @@ from contextlib import closing
 from datetime import datetime
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import sqlite3
@@ -70,6 +71,24 @@ def traffic_rows(path):
             if number > MAX_TRAFFIC_ROWS:
                 raise ValueError("HA Bandwidth backup exceeds the traffic row limit.")
             yield validate_traffic(row)
+
+
+def bandwidth_coverage(path, imported):
+    """Report source tables without reading the data in unsupported tables."""
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        db.execute("PRAGMA trusted_schema = OFF")
+        names = {
+            name for (name,) in db.execute(
+                "SELECT name FROM pragma_table_list WHERE schema='main' "
+                "AND type IN ('table', 'virtual') AND name NOT GLOB 'sqlite_*'"
+            )
+        }
+    unknown = names - imported.keys()
+    return {
+        "imported_tables": imported,
+        "unsupported_table_count": len(unknown),
+        "unsupported_tables": sorted(name for name in unknown if re.fullmatch(r"[A-Za-z0-9_]{1,80}", name))[:50],
+    }
 
 
 def performance_rows(path):
@@ -174,6 +193,12 @@ def migrate(output, bandwidth=None, security=None):
             if extra:
                 summary["extra"] = extra
                 summary["scope"] = "Known bandwidth tables and supported performance history; unknown tables excluded."
+            if bandwidth is not None:
+                imported = {"traffic": summary["bandwidth_rows"]}
+                if destinations is not None:
+                    imported["app_destinations"] = destinations["rows"]
+                imported.update({name: report["rows"] for name, report in (health | extra).items()})
+                summary["bandwidth_coverage"] = bandwidth_coverage(bandwidth, imported)
             if security_history is not None:
                 summary["security_history"] = security_history
                 summary["scope"] += " Security observations included."

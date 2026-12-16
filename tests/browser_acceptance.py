@@ -10,7 +10,13 @@ def route(request):
             {"key":"backups","label":"Backups","status":"reported"},
             {"key":"network","label":"Network & devices","status":"unavailable"},
             {"key":"bandwidth","label":"Traffic & bandwidth","status":"partial"},
-            {"key":"performance","label":"Performance","status":"not_connected"}]})
+            {"key":"performance","label":"Performance","status":"not_connected"}, {"key":"health","label":"Health center","status":"partial"}, {"key":"incidents","label":"Logs & incidents","status":"partial"}]})
+    elif name == "api/network/dns":
+        request.fulfill(json={"status":"reported","results":[{"method":"doh","sent":6,"received":5,"avg_ms":12,"jitter_ms":2}]})
+    elif name in ("api/network/router","api/network/zyxel"):
+        request.fulfill(json={"status":"unavailable"})
+    elif name == "api/incidents":
+        request.fulfill(json={"entries":[{"source":"NextDNS","status":"reported","checked_at":None},{"source":"OpenWrt","status":"unavailable","checked_at":None}]})
     elif name == "api/imported-history":
         request.fulfill(json={"status": "reported",
             "bandwidth": [{"hour": "2026-10-25T02", "kind": "host", "source": "eth0",
@@ -54,7 +60,7 @@ with sync_playwright() as p:
         page.goto("http://cc.test/")
         page.get_by_role("heading", name="Dashboard").wait_for()
         page.locator(".dashboard-card").first.wait_for()
-        assert page.locator(".dashboard-card").count()==5
+        assert page.locator(".dashboard-card").count()==7
         assert page.locator("#modules section").count()==0
         def navigate(key):
             if width <= 760:
@@ -96,6 +102,12 @@ with sync_playwright() as p:
         assert storage.count() == 0
         navigate("network")
         assert page.locator("#module-network").get_by_text("unavailable",exact=True).is_visible()
+        navigate("health")
+        page.get_by_role("img",name="DNS unanswered queries").wait_for()
+        navigate("incidents")
+        page.get_by_role("cell",name="OpenWrt").wait_for()
+        page.get_by_label("Filter diagnostic status").select_option("attention")
+        assert page.get_by_role("cell",name="NextDNS").count()==0
         assert page.locator("#version").inner_text()=="0.2.0-beta.8"
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert not errors,errors

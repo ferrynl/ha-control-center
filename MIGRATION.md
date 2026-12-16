@@ -25,7 +25,7 @@ Keep both source apps installed and create verified HA backups before cutover. I
 
 ## Dashboard preview
 
-Settings · Migration accepts one offline HA Bandwidth SQLite backup (up to 256 MiB) or Security Center schema 3 JSON export (up to 16 MiB). The administrator selects a source and file and presses Run migration preview. The server validates a temporary copy and reports supported row counts; temporary files are removed. No live history is replaced. Final import, backup verification and full settings transfer remain separate work.
+Settings · Migration accepts one offline HA Bandwidth SQLite backup (up to 1 GiB) or Security Center schema 3 JSON export (up to 16 MiB). The administrator selects a source and file and presses Run migration preview. The server validates a temporary copy and reports supported row counts; temporary files are removed. No live history is replaced. Final import, backup verification and full settings transfer remain separate work.
 
 ## Import, rollback and restore
 
@@ -36,3 +36,22 @@ After a successful dashboard preview, explicitly confirm import. Each source is 
 The migration panel accepts a legacy JSON settings object up to 64 KiB. Only explicitly allowlisted typed preferences are returned. Network endpoints and credentials are never echoed or persisted by this preview; they must be configured locally. Unknown fields are counted, not copied. The preview does not apply preferences or start duplicate collectors. Actual settings integration remains open.
 
 Reviewed non-secret settings can now be saved atomically to the private data directory. They survive restarts and are merged with previously saved preferences. They are staged preferences only: no collector is activated and no network endpoint or credential is copied. Runtime settings integration and secure local reconfiguration remain required.
+
+## Beta 15 HAOS acceptance
+
+Beta 14 imported both source snapshots on HAOS. Before switching over, use the
+local handoff for large databases and compare the preview's imported table counts,
+traffic totals and excluded tables with the source inventory. An excluded table
+is outside the current import coverage. Keep the original snapshots available.
+
+1. Prepare and preview both sources. Confirm each local snapshot becomes
+   available without reloading and each import is listed after confirmation.
+2. Review settings for each source independently. Verify saved preferences after
+   restart, and configure credentials or endpoints locally where needed.
+3. Compare the imported graphs and security observations with source records.
+   Confirm live measurements resume and verify the time range across the
+   transition after restarting Control Center.
+4. Roll back each import, confirm its history is hidden, then restore and verify
+   the same records return. Verify the source apps and backups are still usable.
+5. Check OpenWrt, Zyxel and NextDNS timestamps and coverage. Before enabling a
+   replacement collector, stop the equivalent legacy collector or publisher.
