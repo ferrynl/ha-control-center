@@ -1,0 +1,41 @@
+from contextlib import closing
+from datetime import date
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+
+from control_center.bandwidth_report import report
+from control_center.migrate_history import FORMAT_VERSION
+
+
+class BandwidthReportTests(unittest.TestCase):
+    def test_calendar_report_and_destination_ownership(self):
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "import.sqlite3"
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute(f"PRAGMA user_version = {FORMAT_VERSION}")
+                db.execute("CREATE TABLE bandwidth_traffic(hour, kind, source, label, rx, tx)")
+                db.executemany("INSERT INTO bandwidth_traffic VALUES (?, ?, ?, ?, ?, ?)", [
+                    ("2026-12-13T23", "host", "eth0", "Server", 999, 999),
+                    ("2026-12-14T00", "host", "eth0", "Server", 0, 20),
+                    ("2026-12-14T05", "host", "eth0", "Server", 6, 8),
+                    ("2026-12-14T05", "openwrt", "wan", "Router", 100, 90),
+                    ("2026-12-14T05", "app", "example", "Example", 10, 5),
+                ])
+                db.execute("CREATE TABLE bandwidth_destinations(app, day, ip, protocol, port, domain, evidence, rx, tx)")
+                db.executemany("INSERT INTO bandwidth_destinations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+                    ("@host:eth0", "2026-12-14", "192.0.2.1", 6, 443, "host.test", "", 6, 20),
+                    ("example", "2026-12-14", "192.0.2.1", 17, -1, "app.test", "", 99, 99),
+                ])
+            day = date(2026, 12, 14)
+            daily = report(path, day, "day", "host", "eth0")
+            self.assertEqual(daily["buckets"][0], {"bucket": "2026-12-14T00", "rx": 0, "tx": 20})
+            self.assertEqual([row["domain"] for row in daily["destinations"]], ["host.test"])
+            self.assertEqual(report(path, day, "week", "host")["buckets"],
+                             [{"bucket": "2026-12-14", "rx": 6, "tx": 28}])
+            comparison = report(path, day, "day", "compare")
+            self.assertEqual(comparison["router_buckets"][0]["rx"], 100)
+            self.assertEqual(comparison["modem_buckets"], [])
+            app = report(path, day, "day", "app", "example")
+            self.assertEqual(app["destinations"][0]["port"], -1)

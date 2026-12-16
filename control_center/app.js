@@ -207,28 +207,356 @@ async function loadStorage(section) {
   }
 }
 
+const trafficPeriods = [["day","Dag"],["week","Week"],["month","Maand"],["year","Jaar"]];
+const trafficViews = [["host","Server"],["app","Apps"],["peer","IP-adressen"],["device","Apparaten"],
+  ["compare","OpenWrt vergelijken"]];
+const trafficNumber = new Intl.NumberFormat("nl-NL", {maximumFractionDigits:2});
+
+function trafficBytes(value) {
+  if (!Number.isFinite(value) || value < 0) return "—";
+  const units = ["B","kB","MB","GB","TB","PB"];
+  let unit=0;
+  while (value >= 1000 && unit < units.length-1) {value/=1000;unit++;}
+  return trafficNumber.format(value)+" "+units[unit];
+}
+
+function trafficDate(value = new Date()) {
+  return [value.getFullYear(),String(value.getMonth()+1).padStart(2,"0"),String(value.getDate()).padStart(2,"0")].join("-");
+}
+
+function trafficChart(rows, period, start, end) {
+  const box=element("div");
+  box.className="traffic-plot";
+  const chart=document.createElementNS("http://www.w3.org/2000/svg","svg");
+  chart.setAttribute("viewBox","0 0 760 244");
+  chart.setAttribute("role","img");
+  chart.setAttribute("aria-label","Verkeer over tijd");
+  function mark(tag,attrs,text){
+    const node=document.createElementNS(chart.namespaceURI,tag);
+    for(const [key,value] of Object.entries(attrs))node.setAttribute(key,value);
+    if(text!==undefined)node.textContent=text;
+    chart.append(node);
+    return node;
+  }
+  const points=new Map(rows.map(row=>[row.bucket,row]));
+  const slots=[];
+  const from=Date.parse(start+"T00:00:00Z"), to=Date.parse(end+"T00:00:00Z");
+  const count=period==="day"?24:period==="year"?12:Math.min(31,1+Math.round((to-from)/86400000));
+  for(let i=0;i<count;i++){
+    const bucket=period==="day"?start+"T"+String(i).padStart(2,"0"):
+      period==="year"?start.slice(0,4)+"-"+String(i+1).padStart(2,"0"):
+      new Date(from+i*86400000).toISOString().slice(0,10);
+    slots.push({bucket,...points.get(bucket)});
+  }
+  const peak=Math.max(1,...slots.flatMap(row=>[row.rx||0,row.tx||0]));
+  const left=87,right=739,top=15,zero=111,bottom=207;
+  const x=i=>left+i*(right-left)/Math.max(1,slots.length-1);
+  mark("rect",{x:left,y:top,width:right-left,height:bottom-top,rx:9,class:"traffic-grid-bg"});
+  for(const fraction of [-1,-.5,0,.5,1]){
+    const y=zero-fraction*(zero-top);
+    mark("line",{x1:left,x2:right,y1:y,y2:y,class:fraction===0?"traffic-zero":"traffic-gridline"});
+    mark("text",{x:left-10,y:y+4,"text-anchor":"end"},(fraction<0?"−":"")+trafficBytes(peak*Math.abs(fraction)));
+  }
+  for(const [key,sign] of [["rx",1],["tx",-1]]){
+    let segment=[];
+    function flush(){
+      if(!segment.length)return;
+      const path=segment.map(([a,b])=>a+" "+b).join(" L ");
+      mark("path",{d:"M "+segment[0][0]+" "+zero+" L "+path+" L "+segment.at(-1)[0]+" "+zero+" Z",class:"traffic-fill "+key});
+      mark("path",{d:"M "+path,class:"traffic-line "+key});
+      for(const [cx,cy] of segment)mark("circle",{cx,cy,r:2.5,class:"traffic-point "+key});
+      segment=[];
+    }
+    slots.forEach((row,i)=>{
+      if(Number.isFinite(row[key]))segment.push([x(i),zero-sign*(zero-top)*row[key]/peak]);
+      else flush();
+    });
+    flush();
+  }
+  const stride=period==="day"?4:Math.max(1,Math.ceil(slots.length/6));
+  slots.forEach((row,i)=>{
+    if(i%stride===0)mark("text",{x:x(i),y:231,"text-anchor":"middle"},period==="day"?row.bucket.slice(-2)+":00":row.bucket.slice(5));
+  });
+  const detail=element("p","Wijs een meetpunt aan voor de waarden.");
+  detail.className="traffic-plot-detail";
+  slots.forEach((row,i)=>{
+    if(!Number.isFinite(row.rx)&&!Number.isFinite(row.tx))return;
+    const label=row.bucket.replace("T"," ")+" · Download "+trafficBytes(row.rx)+" · Upload "+trafficBytes(row.tx);
+    const step=(right-left)/Math.max(1,slots.length-1);
+    const hit=mark("rect",{x:Math.max(left,x(i)-step/2),y:top,width:Math.min(right,x(i)+step/2)-Math.max(left,x(i)-step/2),
+      height:bottom-top,tabindex:0,role:"img","aria-label":label,class:"traffic-hit"});
+    for(const event of ["pointerenter","focus"])hit.addEventListener(event,()=>{detail.textContent=label;});
+  });
+  box.append(chart,detail);
+  return box;
+}
+
+function trafficTable(headers, rows, columns, label) {
+  const table=makeTable(headers);
+  table.wrapper.tabIndex=0;
+  table.wrapper.setAttribute("aria-label",label);
+  const filter=element("input");
+  filter.type="search";
+  filter.placeholder="Zoeken…";
+  filter.setAttribute("aria-label",label+" filteren");
+  let column=headers.length-1, ascending=false;
+  function refresh(){
+    const term=filter.value.trim().toLocaleLowerCase("nl");
+    const visible=rows.map(columns).filter(cells=>cells.some(value=>String(value??"").toLocaleLowerCase("nl").includes(term)));
+    visible.sort((a,b)=>{
+      const left=a[column],right=b[column];
+      if(left==null||right==null)return Number(left==null)-Number(right==null);
+      const delta=typeof left==="number"&&typeof right==="number"?left-right:String(left).localeCompare(String(right),"nl",{numeric:true});
+      return ascending?delta:-delta;
+    });
+    table.rows.replaceChildren();
+    for(const cells of visible)addRow(table.rows,cells.map((value,i)=>i>=headers.length-3?trafficBytes(value):String(value??"—")));
+    if(!visible.length){
+      const cell=table.rows.insertRow().insertCell();
+      cell.colSpan=headers.length;
+      cell.textContent="Geen overeenkomende metingen.";
+    }
+  }
+  Array.from(table.header.cells).forEach((cell,i)=>{
+    const button=element("button",headers[i]);
+    button.type="button";
+    cell.replaceChildren(button);
+    if(i===column)cell.setAttribute("aria-sort","descending");
+    button.addEventListener("click",()=>{
+      ascending=column===i?!ascending:i<headers.length-3;
+      column=i;
+      for(const heading of table.header.cells)heading.removeAttribute("aria-sort");
+      cell.setAttribute("aria-sort",ascending?"ascending":"descending");
+      refresh();
+    });
+  });
+  filter.addEventListener("input",refresh);
+  refresh();
+  return [filter,table.wrapper];
+}
+
 async function loadBandwidth(section) {
-  const panel = element("div");
-  section.append(panel);
-  try {
-    const snapshot = await getJSON("api/bandwidth");
-    if (snapshot.status === "unavailable") {
-      panel.append(element("p", "Today's traffic from HA Bandwidth is unavailable."));
+  section.classList.add("traffic-dashboard");
+  section.replaceChildren();
+  const toolbar=element("div");
+  toolbar.className="traffic-toolbar";
+  const tabs=element("div");
+  tabs.className="traffic-choices";
+  tabs.setAttribute("aria-label","Verkeersweergave");
+  const periods=element("div");
+  periods.className="traffic-choices";
+  periods.setAttribute("aria-label","Periode");
+  const dateLabel=element("label","Datum ");
+  const date=element("input");
+  date.type="date";
+  date.required=true;
+  date.min="0002-01-01";
+  date.max="9998-12-31";
+  date.value=trafficDate();
+  dateLabel.append(date);
+  const todayButton=element("button","Vandaag");
+  const origin=element("select");
+  origin.setAttribute("aria-label","Gegevensbron");
+  for(const [value,text] of [["auto","Automatische bron"],["import","Geïmporteerde historie"],["live","Live HA Bandwidth"]]){
+    const option=element("option",text);
+    option.value=value;origin.append(option);
+  }
+  const liveButton=element("button","Live");
+  liveButton.type="button";
+  liveButton.addEventListener("click",()=>{
+    origin.value="live";period="day";date.value=trafficDate();loadReport();
+  });
+  toolbar.append(periods,dateLabel,todayButton,origin,liveButton);
+  const output=element("div");
+  output.className="traffic-content";
+  const state=element("p");
+  state.setAttribute("role","status");
+  state.className="traffic-source";
+  section.append(tabs,toolbar,state,output);
+
+  let period="day", kind="host", source="", generation=0, compareSource="host";
+  const livePath=getJSON("api/bandwidth/source").then(data=>
+    /^\/api\/hassio_ingress\/[A-Za-z0-9_-]{16,128}$/.test(data?.path||"")?data.path:null).catch(()=>null);
+  const liveTotals=getJSON("api/bandwidth").catch(()=>null);
+  function options(target,list,choose,selected){
+    for(const [key,label] of list){
+      const button=element("button",label);
+      button.type="button";
+      button.dataset.key=key;
+      button.setAttribute("aria-pressed",String(key===selected));
+      button.addEventListener("click",()=>choose(key));
+      target.append(button);
+    }
+  }
+  options(periods,trafficPeriods,key=>{period=key;loadReport();},period);
+  options(tabs,trafficViews,key=>{kind=key;source="";loadReport();},kind);
+  date.addEventListener("change",()=>loadReport());
+  todayButton.addEventListener("click",()=>{date.value=trafficDate();loadReport();});
+  origin.addEventListener("change",()=>loadReport());
+
+  function panel(title){
+    const node=element("div");
+    node.className="traffic-panel";
+    node.append(element("h2",title));
+    output.append(node);
+    return node;
+  }
+  function pair(row) {return Number.isFinite(row.rx)&&Number.isFinite(row.tx)?row.rx+row.tx:null;}
+  function fallback(snapshot){
+    if(!snapshot?.traffic?.length||!snapshot.traffic.some(row=>row.rx!=null||row.tx!=null))return;
+    const live=panel("Live sensortotalen van vandaag");
+    const table=makeTable(["Meetpunt","Download","Upload"]);
+    for(const row of snapshot.traffic)addRow(table.rows,[row.label,trafficBytes(row.rx),trafficBytes(row.tx)]);
+    live.append(table.wrapper);
+  }
+  function render(report, live, snapshot){
+    output.replaceChildren();
+    state.textContent=(live?"Live HA Bandwidth":"Geïmporteerde historie")+" · "+report.start+
+      (report.end===report.start?"":" t/m "+report.end)+(report.first?" · historie vanaf "+report.first.slice(0,10):"");
+    if(live&&typeof report.status?.interface==="string"&&report.status.interface)
+      state.textContent+=" · "+report.status.interface.slice(0,100);
+    if(live&&report.status?.updated){
+      const updated=new Date(report.status.updated);
+      if(Number.isFinite(updated.valueOf()))state.textContent+=" · laatste meting "+updated.toLocaleString("nl-NL");
+    }
+    const available=report.buckets.length||report.rows.length||report.destinations.length||report.router_buckets?.length||report.modem_buckets?.length;
+    if(!available){
+      state.textContent="Geen verkeersmetingen voor deze selectie.";
+      if(origin.value!=="import"&&period==="day"&&date.value===trafficDate())fallback(snapshot);
       return;
     }
-    const table = makeTable(["Source", "Received today", "Sent today"]);
-    for (const row of snapshot.traffic) {
-      function sample(value, timestamp) {
-        const cell = element("span", formatBytes(value));
-        if (timestamp) cell.title = new Date(timestamp).toLocaleString();
-        return cell;
+    let rows=report.buckets;
+    if(kind==="compare"){
+      const compare=panel("Meetpunten vergelijken");
+      const series=[["host","Server",rows],["openwrt","OpenWrt WAN",report.router_buckets||[]],["modem","Modem",report.modem_buckets||[]]];
+      const table=makeTable(["Meetpunt","Download","Upload","Totaal"]);
+      const chooser=element("select");
+      chooser.setAttribute("aria-label","Meetpunt in grafiek");
+      for(const [key,label,data] of series){
+        const option=element("option",label);option.value=key;chooser.append(option);
+        const rx=data.length?data.reduce((sum,row)=>sum+row.rx,0):null;
+        const tx=data.length?data.reduce((sum,row)=>sum+row.tx,0):null;
+        addRow(table.rows,[label,trafficBytes(rx),trafficBytes(tx),trafficBytes(pair({rx,tx}))]);
       }
-      addRow(table.rows, [row.label, sample(row.rx, row.rx_sampled_at), sample(row.tx, row.tx_sampled_at)]);
+      chooser.value=compareSource;
+      chooser.addEventListener("change",()=>{compareSource=chooser.value;render(report,live,snapshot);output.querySelector("select")?.focus();});
+      compare.append(chooser,table.wrapper);
+      rows=series.find(([key])=>key===compareSource)[2];
     }
-    panel.append(measurementChart("Traffic today",snapshot.traffic.map(r=>({...r,label:r.label})),bytesSeries,formatBytes),table.wrapper);
-  } catch {
-    panel.append(element("p", "Today's traffic from HA Bandwidth is unavailable."));
+    if(kind!=="compare"&&report.rows.length){
+      const selector=element("select");
+      selector.setAttribute("aria-label","Meetpunt");
+      const all=element("option","Alle meetpunten");
+      all.value="";selector.append(all);
+      if(source&&!report.rows.some(row=>row.source===source)){
+        const current=element("option",source);current.value=source;selector.append(current);
+      }
+      for(const row of report.rows.slice(0,100)){
+        const option=element("option",row.label||row.source);option.value=row.source;selector.append(option);
+      }
+      selector.value=source;
+      selector.addEventListener("change",()=>{source=selector.value;loadReport();});
+      output.append(selector);
+    }
+    if(rows.length){
+      const rx=rows.reduce((sum,row)=>sum+row.rx,0),tx=rows.reduce((sum,row)=>sum+row.tx,0);
+      const cards=element("div");
+      cards.className="traffic-metrics";
+      const previous=report.previous;
+      for(const [label,value,before,style] of [["Totaal",rx+tx,previous?.rx+previous?.tx,"total"],
+        ["Download",rx,previous?.rx,"rx"],["Upload",tx,previous?.tx,"tx"]]){
+        const card=element("div");
+        card.className="traffic-metric "+style;
+        card.append(element("h2",label),element("strong",trafficBytes(value)));
+        if(kind!=="compare"&&previous?.comparable&&before>0){
+          const delta=100*(value-before)/before;
+          card.append(element("small",(delta>=0?"+":"")+trafficNumber.format(delta)+"% t.o.v. vorige periode"+(previous.partial?" tot hetzelfde moment":"")));
+        }
+        if(style==="total"&&value>0){
+          const split=element("meter");
+          split.min=0;split.max=value;split.value=rx;
+          split.setAttribute("aria-label","Aandeel download");
+          card.append(split,element("small",trafficNumber.format(100*rx/value)+"% download · "+trafficNumber.format(100*tx/value)+"% upload"));
+        }
+        cards.append(card);
+      }
+      output.append(cards);
+      const plot=panel("Verkeer over tijd");
+      const legend=element("div");
+      legend.className="traffic-legend";
+      for(const [label,key] of [["Download","rx"],["Upload","tx"]]){
+        const item=element("span",label);
+        item.className=key;legend.append(item);
+      }
+      const exportButton=element("button","Exporteren als CSV");
+      exportButton.addEventListener("click",()=>{
+        const csv=["tijdvak,download_bytes,upload_bytes",...rows.filter(row=>/^\d{4}-\d{2}(?:-\d{2}(?:T\d{2})?)?$/.test(row.bucket)).map(row=>[row.bucket,Number.isFinite(row.rx)?row.rx:"",Number.isFinite(row.tx)?row.tx:""].join(","))].join("\r\n");
+        const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+        const link=element("a");
+        link.href=url;link.download="control-center-verkeer-"+period+"-"+date.value+".csv";
+        link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      });
+      plot.append(legend,trafficChart(rows,period,report.start,report.end),exportButton);
+    }
+    if(kind==="host"||(kind==="app"&&source)){
+      const destination=panel("Grootste bronnen en bestemmingen");
+      if(report.destinations.length){
+        destination.append(element("p","Geobserveerd IP-verkeer. Bij download staat het bron-IP, bij upload het doel-IP."+
+          (report.destinations_limited||report.destinations_truncated?" De tabel bevat de 100 grootste regels.":"")));
+        destination.append(...trafficTable(["Domein / apparaat","IP-adres","Type adres","Protocol","Poort","Download","Upload","Totaal"],
+          report.destinations.slice(0,100),row=>[row.domain||row.router_host?.name||row.ipinfo?.as_name,row.ip,row.scope,row.protocol,
+            row.port>=0?row.port:null,row.rx,row.tx,pair(row)],"Bestemmingen"));
+      }else destination.append(element("p",live||report.destinations_status==="reported"?
+        "Geen bestemmingen gemeten in deze periode.":"Bestemmingen zijn niet beschikbaar in deze import."));
+    }
+    if(kind!=="compare"&&report.rows.length>1){
+      panel("Verkeer per meetpunt").append(...trafficTable(["Meetpunt","Download","Upload","Totaal"],report.rows,
+        row=>[row.label||row.source,row.rx,row.tx,pair(row)],"Meetpunten"));
+    }
+    if(origin.value!=="import"&&period==="day"&&date.value===trafficDate())fallback(snapshot);
   }
+  async function loadReport(){
+    const current=++generation;
+    for(const group of [tabs,periods])for(const button of group.children)
+      button.setAttribute("aria-pressed",String(button.dataset.key===(group===tabs?kind:period)));
+    if(!date.value||!date.checkValidity()){state.textContent="Kies een geldige datum.";output.replaceChildren();return;}
+    state.textContent="Verkeersmetingen laden…";
+    output.replaceChildren();
+    const params=new URLSearchParams({date:date.value,period,kind,source});
+    const valid=data=>data&&Array.isArray(data.buckets)&&typeof data.start==="string"&&typeof data.end==="string";
+    const normalize=data=>({...data,rows:Array.isArray(data.rows)?data.rows:[],
+      destinations:Array.isArray(data.destinations)?data.destinations:[]});
+    let report=null, live=false;
+    const path=origin.value==="import"?null:await livePath;
+    if(!section.isConnected||current!==generation)return;
+    if(path){
+      try{
+        const response=await fetch(path+"/api/traffic?"+params,{cache:"no-store",credentials:"same-origin",redirect:"error",signal:AbortSignal.timeout(6000)});
+        if(response.ok){const data=await response.json();if(valid(data)){report=normalize(data);live=true;}}
+      }catch{}
+    }
+    if(!section.isConnected||current!==generation)return;
+    if(origin.value!=="live"&&(!report||(!report.buckets.length&&!report.rows.length&&!report.destinations.length
+        &&!report.router_buckets?.length&&!report.modem_buckets?.length))){
+      const stored=await getJSON("api/bandwidth/report?"+params).catch(()=>null);
+      if(!section.isConnected||current!==generation)return;
+      if(valid(stored)&&stored.status==="reported"){
+        if(current===1&&!stored.buckets.length&&/^\d{4}-\d{2}-\d{2}T\d{2}$/.test(stored.last||"")&&stored.last.slice(0,10)!==date.value){
+          date.value=stored.last.slice(0,10);loadReport();return;
+        }
+        report=normalize(stored);live=false;
+      }
+    }
+    const snapshot=await liveTotals;
+    if(!section.isConnected||current!==generation)return;
+    if(report)render(report,live,snapshot);
+    else{
+      state.textContent=origin.value==="live"?"Livegegevens niet beschikbaar. Open HA Bandwidth in Home Assistant en probeer opnieuw.":
+        "Geen verkeershistorie beschikbaar. Open HA Bandwidth of importeer een momentopname via Instellingen · Migratie.";
+      if(origin.value!=="import"&&period==="day"&&date.value===trafficDate())fallback(snapshot);
+    }
+  }
+  loadReport();
 }
 
 async function loadBackups(section) {
@@ -337,38 +665,20 @@ async function loadImport(target) {
     const imported = await getJSON("api/imported-history");
     if(generation !== routeGeneration)return;
     if (imported.status === "not_configured") return;
-    const sections = [
-      {id: "bandwidth", headers: ["Local hour", "Type", "Source", "Received", "Sent"],
-       cells: row => [row.hour, row.kind, row.label || row.source, formatBytes(row.rx), formatBytes(row.tx)]},
-      {id: "performance", headers: ["Measured at", "CPU", "RAM", "Swap"],
-       cells: row => [new Date(row.sampled_at * 1000).toLocaleString(), ...[row.cpu, row.ram, row.swap].map(formatPercent)]},
-    ];
-    for (const {id, headers, cells} of sections) {
-      const section = target.querySelector("#module-" + id);
-      if (!section) continue;
-      section.classList.add("imported-history");
-      section.append(element("h3", "Imported history"));
-      if (imported.status !== "reported") {
-        section.append(element("p", "Imported history is unavailable."));
-        continue;
-      }
-      if (!imported[id].length) {
-        section.append(element("p", "No measurements in this import."));
-        continue;
-      }
-      const table = makeTable(headers);
-      for (const row of imported[id]) addRow(table.rows, cells(row));
-      const rows=imported[id];
-      if(id==="bandwidth"){
-        const sources=element("select");sources.setAttribute("aria-label","Traffic history source");
-        const choices=new Map(rows.map(r=>[JSON.stringify([r.kind,r.source]),r.label||r.source]));
-        for(const [key,label] of choices){const option=element("option",label);option.value=key;sources.append(option);}
-        const chart=element("div");
-        const show=()=>chart.replaceChildren(measurementChart("Imported hourly traffic",rows.filter(r=>JSON.stringify([r.kind,r.source])===sources.value).slice().sort((a,b)=>a.hour.localeCompare(b.hour)).map(r=>({...r,label:r.hour})),bytesSeries,formatBytes,"line"));
-        sources.addEventListener("change",show);show();section.append(sources,chart);
-      }else section.append(measurementChart("Imported performance history",rows.slice().sort((a,b)=>a.sampled_at-b.sampled_at).map(r=>({...r,label:new Date(r.sampled_at*1000).toLocaleString()})),[{key:"cpu",label:"CPU"},{key:"ram",label:"RAM"},{key:"swap",label:"Swap"}],v=>v.toFixed(0)+"%","line"));
-      section.append(table.wrapper);
+    const section = target.querySelector("#module-performance");
+    if (!section) return;
+    section.classList.add("imported-history");
+    section.append(element("h3", "Imported history"));
+    if (imported.status !== "reported" || !imported.performance.length) {
+      section.append(element("p", "Imported performance history is unavailable."));
+      return;
     }
+    const rows = imported.performance.slice().sort((a,b)=>a.sampled_at-b.sampled_at);
+    const table = makeTable(["Measured at", "CPU", "RAM", "Swap"]);
+    for (const row of rows.slice().reverse()) {
+      addRow(table.rows, [new Date(row.sampled_at*1000).toLocaleString(), ...[row.cpu,row.ram,row.swap].map(formatPercent)]);
+    }
+    section.append(measurementChart("Imported performance history",rows.map(r=>({...r,label:new Date(r.sampled_at*1000).toLocaleString()})),[{key:"cpu",label:"CPU"},{key:"ram",label:"RAM"},{key:"swap",label:"Swap"}],v=>v.toFixed(0)+"%","line"),table.wrapper);
   } catch {
     // The live module overview remains usable if the optional import is unavailable.
   }
@@ -837,7 +1147,7 @@ function renderPage(force=false){
     section.append(status(selected));target.append(section);
     if(loaders[next])loaders[next](section);
     else section.append(element("p","This module is not connected yet."));
-    if(next==="bandwidth"||next==="performance")loadImport(target);
+    if(next==="performance")loadImport(target);
   }
   closeMenu();window.scrollTo(0,0);
 }

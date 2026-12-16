@@ -1,5 +1,9 @@
 # Home Control Center roadmap
 
+## Beta 17
+
+Traffic & bandwidth supports date-based exploration, source drill-down, WAN comparison, CSV export and sortable destinations. It reads the installed HA Bandwidth app through Home Assistant ingress or the active migration snapshot. Live ingress, source and destination coverage, and pre-cutover history continuity still need verification on actual HAOS in [#4](https://github.com/ferrynl/ha-control-center/issues/4) and [#36](https://github.com/ferrynl/ha-control-center/issues/36).
+
 ## Beta 16
 
 Beta 16 adds local restart-persistent performance and collector history, running-image CVE correlation, digest-bound uploaded imports and storage sorting. Browser upload progress and cancellation of the preview wait are available. Worker installation on HAOS, stopping in-flight server-side imports, direct ICMP, app and router logs, and live migration acceptance remain open.

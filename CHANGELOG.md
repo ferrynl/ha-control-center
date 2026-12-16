@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0-beta.17](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.17)
+
+- Rebuild Traffic & bandwidth as a period dashboard with day, week, month and year views, a date picker, totals, separate download/upload chart areas and CSV export.
+- Add server, app, IP address, device and WAN comparison data from HA Bandwidth ingress and active imports.
+- Show a filterable, sortable destination table whenever destination evidence is available.
+- Show the active data source explicitly. Fall back to the imported snapshot when live ingress history cannot be read, with today's HA sensor totals available separately.
+
 ## [0.2.0-beta.16](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.16)
 
 - Persist the last hour of live performance, seven days of collector status changes and bounded network health observations.

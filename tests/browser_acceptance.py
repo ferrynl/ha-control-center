@@ -1,5 +1,7 @@
 """Desktop/mobile tests against synthetic data, not a live Home Assistant."""
+from datetime import date
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parents[1] / "control_center"
 def route(request):
@@ -27,6 +29,19 @@ def route(request):
             "bandwidth": [{"hour": "2026-10-25T02", "kind": "host", "source": "eth0",
                            "label": "Host", "rx": 0, "tx": 128}],
             "performance": [{"sampled_at": 1797148800, "cpu": 0, "ram": None, "swap": 3}]})
+    elif name == "api/bandwidth/source":
+        request.fulfill(json={"path": "/api/hassio_ingress/abc123abc123abc123"})
+    elif name.startswith(("api/bandwidth/report?", "api/hassio_ingress/abc123abc123abc123/api/traffic?")):
+        query = parse_qs(urlsplit(request.request.url).query)
+        selected = query["date"][0]
+        bucket = selected + "T02" if query["period"][0] == "day" else selected
+        request.fulfill(json={"status": "reported", "start": selected, "end": selected,
+            "first": selected + "T00", "rows": [{"source": "eth0", "label": "Host", "rx": 0, "tx": 128}],
+            "buckets": [{"bucket": bucket, "rx": 0, "tx": 128}],
+            "destinations_status": "reported", "destinations": [
+                {"ip": "192.0.2.1", "domain": "example.test", "protocol": "TCP", "port": 443,
+                 "scope": "Lokaal / speciaal IP", "rx": 0, "tx": 128}
+            ]})
     elif name == "api/bandwidth":
         request.fulfill(json={"status": "partial", "checked_at": "2026-12-13T08:03:00+00:00",
             "traffic": [{"label": "OpenWrt WAN", "rx": 0, "tx": None,
@@ -97,10 +112,23 @@ with sync_playwright() as p:
         assert storage.get_by_role("cell", name="2026-12-13", exact=True).is_visible()
         navigate("bandwidth")
         bandwidth = page.locator("#module-bandwidth")
-        bandwidth.get_by_role("img", name="Imported hourly traffic").wait_for()
-        bandwidth.get_by_role("cell", name="2026-10-25T02", exact=True).wait_for()
-        bandwidth.get_by_role("img", name="Traffic today").wait_for()
+        bandwidth.get_by_role("img", name="Verkeer over tijd").wait_for()
+        assert bandwidth.get_by_role("status").get_by_text("Live HA Bandwidth", exact=False).is_visible()
         assert bandwidth.get_by_role("row", name="OpenWrt WAN", exact=False).get_by_text("0 B", exact=True).is_visible()
+        assert bandwidth.get_by_role("cell", name="example.test", exact=True).is_visible()
+        filter_box = bandwidth.get_by_role("searchbox", name="Bestemmingen filteren")
+        filter_box.fill("afwezig")
+        assert bandwidth.get_by_text("Geen overeenkomende metingen.").is_visible()
+        filter_box.fill("")
+        assert bandwidth.get_by_role("cell", name="192.0.2.1", exact=True).is_visible()
+        with page.expect_download() as download:
+            bandwidth.get_by_role("button", name="Exporteren als CSV").click()
+        assert download.value.path().read_text().splitlines()[-1] == f"{date.today()}T02,0,128"
+        bandwidth.get_by_label("Gegevensbron").select_option("import")
+        bandwidth.get_by_role("status").get_by_text("Geïmporteerde historie", exact=False).wait_for()
+        bandwidth.get_by_role("button", name="Week", exact=True).click()
+        bandwidth.get_by_role("button", name="Week", exact=True).and_(bandwidth.locator("[aria-pressed=true]")).wait_for()
+        bandwidth.get_by_role("img", name="Verkeer over tijd").wait_for()
         navigate("performance")
         page.locator("#module-performance").get_by_role("cell", name="0%", exact=True).wait_for()
         page.locator("#module-performance").get_by_role("img", name="Imported performance history").wait_for()

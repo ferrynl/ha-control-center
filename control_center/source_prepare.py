@@ -5,7 +5,7 @@ from .supervisor import get_json
 
 HEADERS={"bandwidth":"X-HA-Bandwidth-Migration","security":"X-Security-Center-Migration"}
 
-def prepare_route(source,mode,slug,checker=check_selection,fetch=get_json):
+def source_ingress(source,mode,slug,checker=check_selection,fetch=get_json):
     selection=checker(source,mode,slug)
     if selection["status"]!="detected" or source not in HEADERS:
         raise ValueError("Source not uniquely installed")
@@ -19,4 +19,9 @@ def prepare_route(source,mode,slug,checker=check_selection,fetch=get_json):
     path=info.get("ingress_url")
     if not isinstance(path,str) or not re.fullmatch(r"/api/hassio_ingress/[A-Za-z0-9_-]{16,128}/?",path):
         raise ValueError("Unsupported ingress path")
-    return {"slug":actual,"path":path.rstrip("/")+"/api/migration/prepare","header":HEADERS[source]}
+    return {"slug": actual, "path": path.rstrip("/")}
+
+
+def prepare_route(source,mode,slug,checker=check_selection,fetch=get_json):
+    ingress = source_ingress(source, mode, slug, checker, fetch)
+    return {**ingress, "path": ingress["path"] + "/api/migration/prepare", "header": HEADERS[source]}
