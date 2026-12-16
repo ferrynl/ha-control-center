@@ -3,7 +3,7 @@ import os
 import ipaddress
 from datetime import datetime,timezone
 from urllib.parse import urlsplit
-from .zyxel_modem import DirectZyxel
+from .zyxel_modem import DirectZyxel, modem_reading
 
 def config():
     address=os.environ.get("CC_ZYXEL_URL","")
@@ -19,16 +19,38 @@ def sample(client):
         return {"status":"reported","checked_at":datetime.now(timezone.utc).isoformat(),"interfaces":[{"name":r[0],"rx":r[4],"tx":r[5]} for r in rows],"scope":"Cumulative cellular WAN counters; interfaces are not summed"}
     except ImportError:return {"status":"dependency_missing","interfaces":[]}
     except (OSError,ValueError,TypeError,AttributeError,RecursionError):return {"status":"unavailable","interfaces":[]}
+class SensorModem:
+    def __init__(self, settings):
+        self.settings = settings
+
+    def readings(self, *, diagnostics=False):
+        reading = modem_reading(self.settings)
+        return [("Home Assistant WAN-sensoren", *reading[1:])]
+
+
 class ZyxelMonitor:
-    def __init__(self):self.snapshot={"status":"not_configured","interfaces":[]}
-    def run(self,stop):
-        try:
-            settings=config()
-            if settings is None:return
-            client=DirectZyxel(settings)
-        except (ValueError,TypeError):
-            self.snapshot={"status":"invalid_configuration","interfaces":[]}
-            return
+    def __init__(self, store=None):
+        self.store = store
+        self.snapshot = {"status": "not_configured", "interfaces": []}
+
+    def run(self, stop):
+        previous = None
+        client = None
         while not stop.is_set():
-            self.snapshot=sample(client)
+            try:
+                settings = self.store.collector_config() if self.store else None
+                if settings is None:
+                    settings = config()
+                if not settings or settings.get("mode") == "disabled":
+                    client = previous = None
+                    self.snapshot = {"status": "not_configured", "interfaces": []}
+                else:
+                    if client is None or settings != previous:
+                        factory = SensorModem if "modem_download_entity" in settings else DirectZyxel
+                        client = factory(settings)
+                        previous = settings
+                    self.snapshot = sample(client)
+            except (OSError, ValueError, TypeError, RecursionError):
+                client = previous = None
+                self.snapshot = {"status": "invalid_configuration", "interfaces": []}
             stop.wait(60)

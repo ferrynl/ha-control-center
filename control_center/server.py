@@ -21,6 +21,7 @@ from .scan_control import ask_worker
 from .docker_storage import merge as merge_docker
 from .docker_snapshot import read_snapshot as read_docker
 from .network_bridge import NetworkMonitor
+from .network_settings import NetworkSettings
 from .dns_monitor import DNSMonitor
 from .dns_settings import DNSSettings
 from .router_monitor import RouterMonitor
@@ -54,8 +55,12 @@ class Handler(BaseHTTPRequestHandler):
     network = NetworkMonitor()
     dns_settings = DNSSettings('/data/control-center')
     dns = DNSMonitor(dns_settings)
-    router = RouterMonitor()
-    zyxel = ZyxelMonitor()
+    connection_settings = {
+        "/api/network/router/settings": NetworkSettings("/data/control-center/openwrt.json", "router"),
+        "/api/network/modem/settings": NetworkSettings("/data/control-center/modem.json", "modem"),
+    }
+    router = RouterMonitor(connection_settings["/api/network/router/settings"])
+    zyxel = ZyxelMonitor(connection_settings["/api/network/modem/settings"])
     performance = PerformanceMonitor()
     storage = StorageMonitor(StorageHistory(os.environ.get(
         "CONTROL_CENTER_HISTORY_PATH", "/data/storage-history.sqlite3"
@@ -74,6 +79,33 @@ class Handler(BaseHTTPRequestHandler):
             status = 202 if result.get("accepted") else (503 if result["state"] == "unavailable" else 409)
             body = self.encode_json(result)
             self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path in self.connection_settings:
+            self.close_connection = True
+            try:
+                lengths = self.headers.get_all("Content-Length", [])
+                if (self.headers.get("X-CC-Network") != "save"
+                        or self.headers.get("Content-Type") != "application/json"
+                        or self.headers.get("Transfer-Encoding") or len(lengths) != 1):
+                    raise ValueError
+                length = int(lengths[0])
+                if not 0 < length <= 4096:
+                    raise ValueError
+                self.connection.settimeout(10)
+                raw = self.rfile.read(length)
+                if len(raw) != length:
+                    raise ValueError
+                saved = self.connection_settings[self.path].save(json.loads(raw))
+            except (OSError, ValueError, RecursionError):
+                self.send_error(400, "Invalid network settings")
+                return
+            body = self.encode_json(saved)
+            self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
@@ -341,6 +373,13 @@ class Handler(BaseHTTPRequestHandler):
             kind = "application/json"
         elif path == "/api/network/dns/settings":
             body = self.encode_json(self.dns_settings.public())
+            kind = "application/json"
+        elif path in self.connection_settings:
+            try:
+                body = self.encode_json(self.connection_settings[path].public())
+            except (OSError, ValueError, RecursionError):
+                self.send_error(503, "Network settings unavailable")
+                return
             kind = "application/json"
         elif path == "/api/network/zyxel":
             body = self.encode_json(self.zyxel.snapshot)

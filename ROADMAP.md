@@ -1,5 +1,9 @@
 # Home Control Center roadmap
 
+## Beta 24
+
+The dashboard displays Security, Network and Bandwidth summaries with interactive graphs and the updated sidebar. Scan coverage explains image mismatches and missing runtime identity. Network settings support OpenWrt, direct Zyxel over trusted HTTPS and Home Assistant WAN sensors. Confirm current-image coverage and the LAN collectors on the physical HAOS installation in [#5](https://github.com/ferrynl/ha-control-center/issues/5) and [#56](https://github.com/ferrynl/ha-control-center/issues/56).
+
 ## Beta 19
 
 Security provides individual, searchable findings with severity, versions, fix information and scan coverage. Results require current scan evidence and matching running image identity. Validate the worker deployment and live snapshot coverage on actual HAOS in [#5](https://github.com/ferrynl/ha-control-center/issues/5).
