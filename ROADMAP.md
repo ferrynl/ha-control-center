@@ -1,5 +1,9 @@
 # Home Control Center roadmap
 
+## Beta 25
+
+The Dashboard reuses the full bandwidth time-series controls and summarizes the other modules. Security exposes package detection counts and exact package-to-lockfile line evidence when Trivy provides it. Verify the upgraded worker and HA Bandwidth history through ingress on HAOS in [#54](https://github.com/ferrynl/ha-control-center/issues/54) and [#8](https://github.com/ferrynl/ha-control-center/issues/8).
+
 ## Beta 24
 
 The dashboard displays Security, Network and Bandwidth summaries with interactive graphs and the updated sidebar. Scan coverage explains image mismatches and missing runtime identity. Network settings support OpenWrt, direct Zyxel over trusted HTTPS and Home Assistant WAN sensors. Confirm current-image coverage and the LAN collectors on the physical HAOS installation in [#5](https://github.com/ferrynl/ha-control-center/issues/5) and [#56](https://github.com/ferrynl/ha-control-center/issues/56).

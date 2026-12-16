@@ -41,6 +41,38 @@ def finding_identity(finding):
     return finding["id"], finding["package"], finding["installed"]
 
 
+def package_location(result, raw, packages):
+    path = text(raw.get("PkgPath"), 240)
+    line = raw.get("StartLine") if path else None
+    target = text(result.get("Target"), 240)
+    if result.get("Class") != "lang-pkgs":
+        return path, line
+    if not target or ("/" not in target and "." not in target) or any(c.isspace() for c in target):
+        return path, line
+    package_id = raw.get("PkgID")
+    locations = packages.get(package_id, ()) if isinstance(package_id, str) else ()
+    if len(locations) == 1 and not line:
+        return target, next(iter(locations))
+    return path or target, line
+
+
+def package_lines(packages):
+    by_id = {}
+    for package in packages:
+        identifier = package.get("ID")
+        if not isinstance(identifier, str):
+            continue
+        lines = by_id.setdefault(identifier, set())
+        locations = package.get("Locations")
+        if not isinstance(locations, list):
+            continue
+        for location in locations:
+            line = location.get("StartLine") if isinstance(location, dict) else None
+            if type(line) is int and line > 0:
+                lines.add(line)
+    return by_id
+
+
 def convert(slug, digest, report):
     if not valid_slug(slug) or not isinstance(digest, str) or not DIGEST.fullmatch(digest):
         raise ValueError("Invalid image identity")
@@ -50,9 +82,18 @@ def convert(slug, digest, report):
     if not isinstance(metadata, dict) or metadata.get("ImageID") != digest:
         raise ValueError("Report image identity mismatch")
     findings = {}
+    package_count = 0
+    inventory_reported = False
     for result in report["Results"]:
         if not isinstance(result, dict):
             raise ValueError("Invalid result")
+        packages = result.get("Packages")
+        if packages is not None and (not isinstance(packages, list) or not all(isinstance(p, dict) for p in packages)):
+            raise ValueError("Invalid package inventory")
+        if packages is not None:
+            inventory_reported = True
+            package_count += sum(bool(text(p.get("Name"), 240) and text(p.get("Version"), 160)) for p in packages)
+        by_id = package_lines(packages or ())
         vulnerabilities = result.get("Vulnerabilities")
         if vulnerabilities is None:
             continue
@@ -61,15 +102,12 @@ def convert(slug, digest, report):
         for raw in vulnerabilities:
             if not isinstance(raw, dict):
                 raise ValueError("Invalid finding")
-            target = text(result.get("Target"), 240)
-            package_target = (result.get("Class") == "lang-pkgs" and not any(char.isspace() for char in target)
-                              and (target.startswith("/") or "." in target.rsplit("/", 1)[-1]))
-            file = raw.get("PkgPath") or (target if package_target else "")
+            file, line = package_location(result, raw, by_id)
             finding = normalize_finding({
                 "id": raw.get("VulnerabilityID"), "package": raw.get("PkgName"),
                 "installed": raw.get("InstalledVersion"), "fixed": raw.get("FixedVersion"),
                 "title": raw.get("Title"), "severity": raw.get("Severity"),
-                "file": file, "line": raw.get("StartLine") if raw.get("PkgPath") else None,
+                "file": file, "line": line,
             })
             key = finding_identity(finding)
             previous = findings.get(key)
@@ -81,12 +119,15 @@ def convert(slug, digest, report):
                 for field in ("title", "fixed"):
                     if not previous[field]:
                         previous[field] = finding[field]
-                if not previous.get("file") and finding.get("file"):
+                if finding.get("file") and (not previous.get("file") or ("line" in finding and "line" not in previous)):
                     previous["file"] = finding["file"]
                     if "line" in finding:
                         previous["line"] = finding["line"]
     counts = dict.fromkeys(SEVERITIES, 0)
     for finding in findings.values():
         counts[finding["severity"]] += 1
-    return {"slug": slug, "digest": digest, "status": "completed", "counts": counts,
-            "findings": list(findings.values())}
+    row = {"slug": slug, "digest": digest, "status": "completed", "counts": counts,
+           "findings": list(findings.values())}
+    if inventory_reported:
+        row["packages"] = package_count
+    return row

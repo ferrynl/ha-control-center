@@ -22,14 +22,15 @@ def scan(digest, skip_db_update=False):
     with tempfile.TemporaryDirectory() as work:
         path = Path(work) / "report.json"
         command = ["trivy", "image", "--image-src", "docker", "--scanners", "vuln", "--format", "json",
-                   "--output", str(path), "--timeout", "3m", "--quiet"]
+                   "--list-all-pkgs", "--output", str(path), "--timeout", "3m", "--quiet"]
         if skip_db_update:
             command.append("--skip-db-update")
         subprocess.run([*command, digest], check=True, timeout=200,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         with path.open("rb") as stream:
-            raw = stream.read(16777217)
-        if len(raw) > 16777216:
+            limit = 64 * 1024 * 1024
+            raw = stream.read(limit + 1)
+        if len(raw) > limit:
             raise ValueError("Report too large")
         return json.loads(raw)
 

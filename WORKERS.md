@@ -81,3 +81,8 @@ shows its status. **Resultaten vernieuwen** rereads the existing results.
 Beta 22 reports discovery, database preparation, image scans, running-image
 verification and result processing. Upgrade both the dashboard and CVE worker
 to see phase and per-app progress. The status socket and evidence mount are unchanged.
+
+
+### Interpreting a zero result
+
+A digest match confirms that the results apply to the currently running image. Trivy matches known advisories against the packages it detected. Check the detected-package count in Security after a new scan with the beta 25 worker. Older snapshots may lack package coverage. File and line evidence comes from the scanner's package path or exact package ID and lockfile location. System package advisories commonly have no source line.
