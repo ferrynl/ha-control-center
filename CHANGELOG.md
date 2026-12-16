@@ -1,13 +1,8 @@
 # Changelog
 
-## Unreleased
-
-- Refresh local migration snapshot and import status after operations.
-- Reset reviewed settings when switching migration source; reject stale preview responses.
-
 ## [0.2.0-beta.15](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.15)
 
-- Refresh snapshot and import status after migration actions and clear reviewed settings on source changes.
+- Refresh snapshot and import status after migration actions and clear reviewed settings on source changes, and ignore stale preview responses.
 - Report the imported HA Bandwidth table counts and excluded table coverage.
 - Show imported Security Center observations alongside runtime security and current CVE evidence.
 - Connect the network health and collector diagnostics pages with status, timestamps and NextDNS measurements.
