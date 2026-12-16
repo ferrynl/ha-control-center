@@ -1,6 +1,6 @@
 # Home Control Center
 
-**0.2.0-beta.8 — development foundation**
+**Current experimental release: [0.2.0-beta.15](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.15)**
 
 A local Home Assistant management workspace combining HA Bandwidth and Security Center Pro. Existing installations remain supported and untouched during development.
 
