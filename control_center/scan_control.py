@@ -16,7 +16,7 @@ from . import VERSION
 from .evidence_io import SHARED_EVIDENCE_DIRECTORY
 
 SOCKET_NAME = "scan.sock"
-MAX_REPLY_BYTES = 128 * 1024
+MAX_REPLY_BYTES = 256 * 1024
 SCAN_INTERVAL = 21600
 INVENTORY_INTERVAL = 3600
 LOGGER = logging.getLogger(__name__)
@@ -109,6 +109,7 @@ class ScanJobs:
         self.state = {"state": "idle", "started_at": None, "finished_at": None}
         self.progress_lock = Lock()
         self.progress = {}
+        self.events = []
         self.next_scan = 0
         self.next_inventory = 0
 
@@ -117,17 +118,28 @@ class ScanJobs:
             return False
         self.state = {"state": "running", "started_at": self.clock(), "finished_at": None}
         with self.progress_lock:
-            self.progress = {"phase": "discovery", "visited": ["discovery"], "phase_started_at": self.clock()}
+            started = self.state["started_at"]
+            self.progress = {"phase": "discovery", "visited": ["discovery"], "phase_started_at": started}
+            self.events = [{"at": started, "phase": "discovery", "event": "phase"}]
         self.active = self.executor.submit(self.scan, self.update_progress)
         return True
 
     def update_progress(self, phase, **fields):
         with self.progress_lock:
             visited = self.progress["visited"]
+            at = self.clock()
+            if phase != self.progress["phase"]:
+                self.events.append({"at": at, "phase": phase, "event": "phase"})
+                self.progress["phase_started_at"] = at
             if phase not in visited:
                 self.progress["visited"] = [*visited, phase]
-            if phase != self.progress["phase"] or fields.get("active_app"):
-                self.progress["phase_started_at"] = self.clock()
+            if fields.get("active_app"):
+                self.progress["phase_started_at"] = at
+                self.events.append({"at": at, "phase": phase, "event": "app_start",
+                                    "slug": fields["active_app"], "cached": bool(fields.get("cached"))})
+            elif phase == "scan" and fields.get("apps"):
+                row = fields["apps"][-1]
+                self.events.append({"at": at, "phase": phase, "event": "app_end", **row})
             self.progress.update(phase=phase, **fields)
 
     def tick(self):
@@ -157,7 +169,8 @@ class ScanJobs:
     def response(self, command):
         accepted = command == b"start\n" and self.start()
         with self.progress_lock:
-            return {**self.state, "accepted": accepted, "worker_version": VERSION, "progress": dict(self.progress)}
+            return {**self.state, "accepted": accepted, "worker_version": VERSION,
+                    "progress": dict(self.progress), "events": list(self.events)}
 
 
 def serve(path, scan, refresh_inventory):

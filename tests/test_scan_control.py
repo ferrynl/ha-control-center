@@ -28,12 +28,17 @@ class ScanControlTests(unittest.TestCase):
         self.assertEqual(len(executor.jobs), 1)
         executor.jobs[0][0]()
         self.assertEqual(jobs.response(b"status\n")["progress"], {"phase": "database", "phase_started_at": 100, "images_total": 2, "visited": ["discovery", "database"]})
+        jobs.update_progress("scan", active_app="demo", cached=False)
+        jobs.update_progress("scan", active_app=None, apps=[{"slug": "demo", "state": "failed", "reason": "timeout"}])
         executor.jobs[0][1].set_result({"state": "partial", "scanned": 2, "failed": 1})
         jobs.tick()
         result = jobs.response(b"status\n")
         self.assertEqual(result["state"], "partial")
         self.assertEqual(result["finished_at"], 100)
         self.assertEqual(result["scanned"], 2)
+        self.assertEqual([event["event"] for event in result["events"]],
+                         ["phase", "phase", "phase", "app_start", "app_end"])
+        self.assertEqual(result["events"][-1]["reason"], "timeout")
 
     def test_authorized_socket_round_trip_and_missing_worker(self):
         with TemporaryDirectory() as work:

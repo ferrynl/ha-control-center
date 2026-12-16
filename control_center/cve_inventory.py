@@ -52,11 +52,17 @@ def normalize(data, now, details=False):
                         pass
                 elif not any(row["counts"].values()):
                     row["findings"] = []
+        if app.get("reason") in ("timeout", "scanner_error", "report_unavailable", "invalid_report"):
+            row["reason"] = app["reason"]
         packages = app.get("packages")
         if type(packages) is int and 0 <= packages <= 1000000:
             row["packages"] = packages
         rows.append(row)
-    return {"status": "partial" if rows else "unavailable", "apps": rows, "sampled_at": stamp}
+    result = {"status": "partial" if rows else "unavailable", "apps": rows, "sampled_at": stamp}
+    version = data.get("worker_version")
+    if isinstance(version, str) and re.fullmatch(r"[a-zA-Z0-9.+-]{1,48}", version):
+        result["worker_version"] = version
+    return result
 
 
 def correlate(scan, inventory):
@@ -118,7 +124,7 @@ def matching_findings(scan, query="", severity="", apps=(), fix="", sort="severi
         summaries.append({
             "slug": slug, "status": row["status"], "identity": row["running_identity"],
             "counts": row["counts"], "details_available": details is not None, "packages": row.get("packages"),
-            "scanned_digest": row.get("digest"), "running_digest": row.get("running_digest"),
+            "reason": row.get("reason"), "scanned_digest": row.get("digest"), "running_digest": row.get("running_digest"),
         })
         if details is None:
             continue

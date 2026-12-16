@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
+from . import VERSION
 from .docker_worker import app_slug, collect as docker_inventory, read
 from .cve_trivy import DIGEST, convert
 from .cve_inventory import MAX_SNAPSHOT_BYTES
@@ -59,30 +60,44 @@ def collect(reader=read, scanner=scan, progress=None, prepare=None):
 
     rows = []
     cached = {}
+    failures = {}
     apps = []
     # Reserve space for the envelope and count-only summaries before keeping details.
     detail_budget = MAX_SNAPSHOT_BYTES - 256 * 600
     for slug, digest in targets:
-        reused = digest in cached
+        reused = digest in cached or digest in failures
         progress("scan", active_app=slug, cached=reused)
         if not reused:
             try:
                 cached[digest] = scanner(digest)
-            except (OSError, ValueError, subprocess.SubprocessError):
-                cached[digest] = None
-        try:
-            row = convert(slug, digest, cached[digest])
-            size = len(json.dumps(row))
-            if size > detail_budget:
-                row.pop("findings")
-            else:
-                detail_budget -= size
-        except ValueError:
-            row = {"slug": slug, "digest": digest, "status": "failed", "counts": None}
+            except subprocess.TimeoutExpired:
+                failures[digest] = "timeout"
+            except subprocess.CalledProcessError:
+                failures[digest] = "scanner_error"
+            except (OSError, ValueError):
+                failures[digest] = "report_unavailable"
+        reason = failures.get(digest)
+        if not reason:
+            try:
+                row = convert(slug, digest, cached[digest], inventory_requested=True)
+                size = len(json.dumps(row))
+                if size > detail_budget:
+                    row.pop("findings")
+                else:
+                    detail_budget -= size
+            except ValueError:
+                reason = "invalid_report"
+        if reason:
+            row = {"slug": slug, "digest": digest, "status": "failed", "counts": None, "reason": reason}
         rows.append(row)
-        apps.append({"slug": slug, "state": row["status"], "cached": reused})
-        progress("scan", active_app=None, apps_done=len(rows), images_done=len(cached), apps=apps[:])
-    return {"sampled_at": time.time(), "apps": rows}
+        outcome = {"slug": slug, "state": row["status"], "cached": reused}
+        if reason:
+            outcome["reason"] = reason
+        if "packages" in row:
+            outcome["packages"] = row["packages"]
+        apps.append(outcome)
+        progress("scan", active_app=None, apps_done=len(rows), images_done=len(cached)+len(failures), apps=apps[:])
+    return {"sampled_at": time.time(), "worker_version": VERSION, "apps": rows}
 
 
 def main():
@@ -112,7 +127,7 @@ def main():
             progress("inventory", active_app=None)
             identities_ready = refresh_inventory()
             progress("publishing")
-            if succeeded:
+            if data["apps"]:
                 publish(output, data)
             if not identities_ready or (failed and not succeeded):
                 state = "failed"
@@ -120,7 +135,8 @@ def main():
                 state = "no_apps"
             else:
                 state = "partial" if failed else "completed"
-            return {"state": state, "scanned": succeeded, "failed": failed}
+            return {"state": state, "scanned": succeeded, "failed": failed,
+                    "snapshot_at": data["sampled_at"] if data["apps"] else None}
 
         serve(output.with_name(SOCKET_NAME), run_scan, refresh_inventory)
         return

@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.0-beta.27](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.27)
+
+- Keep a timestamped log of scan phases, app starts and outcomes, even when a scan finishes between browser updates. Report the failed app and failure category. [#61](https://github.com/ferrynl/ha-control-center/issues/61)
+- Verify that the displayed snapshot came from the completed scan and distinguish missing or empty package inventory from a verified zero-CVE result. [#54](https://github.com/ferrynl/ha-control-center/issues/54)
+
 ## [0.2.0-beta.26](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.26)
 
 - Show the current scan phase, elapsed time and worker version, and explain when the connected worker supplies no phase telemetry. [#61](https://github.com/ferrynl/ha-control-center/issues/61)
