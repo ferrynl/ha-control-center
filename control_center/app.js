@@ -820,15 +820,37 @@ function vulnerabilitySearch(section) {
       const option=element("option",label);option.value=value;return option;
     }));
   }
-  const severity=element("select"), app=element("select"), fix=element("select"), sort=element("select");
+  const severity=element("select"), fix=element("select"), sort=element("select");
   const severities={critical:"Kritiek",high:"Hoog",medium:"Middel",low:"Laag",unknown:"Onbekend"};
   options(severity,[["","Alle niveaus"],...Object.entries(severities)]);
-  options(app,[["","Alle apps"]]);
   options(fix,[["","Alle bevindingen"],["available","Fix beschikbaar"],["missing","Geen fix gemeld"]]);
   options(sort,[["severity","Ernst"],["advisory","Advies-ID"],["app","App"],["package","Pakket"]]);
-  const reset=element("button","Filters wissen");reset.type="reset";
-  form.append(labeled("CVE, app of pakket",input),labeled("Ernst",severity),labeled("App",app),
-    labeled("Fix",fix),labeled("Sortering",sort),reset);
+  const appPicker=element("details");
+  appPicker.className="security-app-picker";
+  const appSummary=element("summary","Alle apps");
+  const appChoices=element("div");
+  appChoices.className="security-app-choices";
+  appChoices.setAttribute("role","group");
+  appChoices.setAttribute("aria-label","Apps selecteren");
+  const allApps=element("button","Alle apps");
+  const noApps=element("button","Selectie wissen");
+  allApps.type=noApps.type="button";
+  const appActions=element("div");
+  appActions.className="security-app-actions";
+  appActions.append(allApps,noApps);
+  appPicker.append(appSummary,appActions,appChoices);
+  let selectedApps=null;
+  const appInputs=new Map();
+  const reset=element("button","Filters wissen");
+  const download=element("button","Exporteren als CSV");
+  reset.type="reset";
+  download.type="button";
+  download.disabled=true;
+  const downloadStatus=element("p");
+  downloadStatus.setAttribute("role","status");
+  downloadStatus.hidden=true;
+  form.append(labeled("CVE, app of pakket",input),labeled("Ernst",severity),appPicker,
+    labeled("Fix",fix),labeled("Sortering",sort),reset,download);
 
   const status=element("p");
   status.setAttribute("role","status");
@@ -844,10 +866,42 @@ function vulnerabilitySearch(section) {
   const coverageLabel=element("summary","Scandekking");
   const coverageBody=element("div");
   coverage.append(coverageLabel,coverageBody);
-  panel.append(form,status,result,pager,coverage);
+  panel.append(form,status,downloadStatus,result,pager,coverage);
   section.append(panel);
 
-  let timer, pending, sequence=0, page=1;
+  let timer, pending, sequence=0, page=1, exportParams=null, downloading=false;
+  function refreshAppChecks(){
+    for(const [slug,checkbox] of appInputs)checkbox.checked=selectedApps===null||selectedApps.has(slug);
+    appSummary.textContent=selectedApps===null?"Alle apps":selectedApps.size+" apps geselecteerd";
+  }
+  function showAppChoices(coverage){
+    const slugs=[...new Set(coverage.map(row=>row.slug))].sort();
+    if(slugs.length!==appInputs.size||slugs.some(slug=>!appInputs.has(slug))){
+      appInputs.clear();
+      appChoices.replaceChildren();
+      for(const slug of slugs){
+        const checkbox=element("input");
+        checkbox.type="checkbox";
+        checkbox.addEventListener("change",()=>{
+          const next=new Set(selectedApps===null?appInputs.keys():selectedApps);
+          if(checkbox.checked)next.add(slug);
+          else next.delete(slug);
+          chooseApps(next);
+        });
+        appInputs.set(slug,checkbox);
+        appChoices.append(labeled(slug,checkbox));
+      }
+    }
+    refreshAppChecks();
+  }
+  function chooseApps(selection){
+    selectedApps=selection;
+    refreshAppChecks();
+    search(1);
+  }
+  function updateDownload(){
+    download.disabled=downloading||exportParams===null;
+  }
   function showCoverage(data){
     const verified=data.coverage.filter(row=>row.identity==="matched"&&row.counts).length;
     coverageLabel.textContent="Scandekking · "+verified+" van "+data.coverage.length+" apps met gekoppelde scan";
@@ -868,11 +922,7 @@ function vulnerabilitySearch(section) {
     coverageBody.replaceChildren(...nodes);
   }
   function showResults(data){
-    const choices=[["","Alle apps"],...data.coverage.map(row=>[row.slug,row.slug])];
-    const selected=app.value;
-    if(selected&&!choices.some(([key])=>key===selected))choices.push([selected,selected]);
-    options(app,[...new Map(choices)]);
-    app.value=selected;
+    showAppChoices(data.coverage);
     showCoverage(data);
     const pages=Math.max(1,Math.ceil(data.total/data.page_size));
     pager.hidden=pages<=1;
@@ -882,7 +932,7 @@ function vulnerabilitySearch(section) {
     result.replaceChildren();
 
     const available=data.apps_with_details.length;
-    const scannedApp=data.coverage.find(row=>row.slug===selected);
+    const hasSelectedDetails=selectedApps===null||data.apps_with_details.some(slug=>selectedApps.has(slug));
     const sourceMessages={
       not_configured:"Sluit de CVE-worker aan om de resultaten te doorzoeken.",
       stale:"De CVE-snapshot is verlopen. Wacht op een nieuwe scan.",
@@ -892,7 +942,7 @@ function vulnerabilitySearch(section) {
       status.textContent=sourceMessages[data.status];
       return;
     }
-    if(!available||(selected&&scannedApp&&!scannedApp.details_available)){
+    if(!available||!hasSelectedDetails){
       status.textContent="Geen doorzoekbare details voor deze selectie. Bekijk de scandekking.";
       return;
     }
@@ -917,7 +967,7 @@ function vulnerabilitySearch(section) {
       badge.className="security-severity";
       badge.dataset.severity=row.severity;
       const appButton=element("button",row.app);appButton.type="button";
-      appButton.addEventListener("click",()=>{app.value=row.app;search(1);app.focus();});
+      appButton.addEventListener("click",()=>{chooseApps(new Set([row.app]));appSummary.focus();});
       addRow(table.rows,[advisory,badge,appButton,row.package||"—",row.installed||"—",row.fixed||"Geen fix gemeld"]);
     }
     result.append(table.wrapper);
@@ -929,14 +979,33 @@ function vulnerabilitySearch(section) {
     pending=new AbortController();
     const request=++sequence;
     page=targetPage;
+    exportParams=null;
+    updateDownload();
+    downloadStatus.hidden=true;
+    if(selectedApps?.size===0){
+      status.textContent="Selecteer minstens één app om bevindingen te bekijken.";
+      result.replaceChildren();
+      pager.hidden=true;
+      panel.removeAttribute("aria-busy");
+      return;
+    }
     status.textContent="Kwetsbaarheden laden…";
     panel.setAttribute("aria-busy","true");
-    const params=new URLSearchParams({q:input.value,severity:severity.value,app:app.value,fix:fix.value,sort:sort.value,page});
+    const filters=new URLSearchParams({q:input.value,severity:severity.value,fix:fix.value,sort:sort.value});
+    if(selectedApps!==null){
+      for(const slug of selectedApps)filters.append("app",slug);
+    }
+    const params=new URLSearchParams(filters);
+    params.set("page",page);
     try{
       const response=await fetch("api/security/findings?"+params,{cache:"no-store",signal:pending.signal});
       if(!response.ok)throw Error();
       const data=await response.json();
-      if(request===sequence&&panel.isConnected)showResults(data);
+      if(request===sequence&&panel.isConnected){
+        showResults(data);
+        if(data.total>0)exportParams=filters;
+        updateDownload();
+      }
     }catch(error){
       if(request===sequence&&panel.isConnected&&error.name!=="AbortError"){
         status.textContent="Kwetsbaarheden konden niet worden geladen.";
@@ -948,13 +1017,41 @@ function vulnerabilitySearch(section) {
     }
   }
   form.addEventListener("submit",event=>{event.preventDefault();search(1);});
-  form.addEventListener("reset",()=>setTimeout(()=>{app.value="";search(1);},0));
-  for(const control of [severity,app,fix,sort])control.addEventListener("change",()=>search(1));
+  allApps.addEventListener("click",()=>chooseApps(null));
+  noApps.addEventListener("click",()=>chooseApps(new Set()));
+  form.addEventListener("reset",()=>setTimeout(()=>chooseApps(null),0));
+  for(const control of [severity,fix,sort])control.addEventListener("change",()=>search(1));
   input.addEventListener("input",()=>{
     clearTimeout(timer);
     pending?.abort();
     ++sequence;
+    exportParams=null;updateDownload();
     timer=setTimeout(()=>search(1),200);
+  });
+  download.addEventListener("click",async()=>{
+    if(exportParams===null||downloading)return;
+    const filters=exportParams;
+    downloading=true;
+    updateDownload();
+    downloadStatus.hidden=false;
+    downloadStatus.textContent="CSV voorbereiden…";
+    try{
+      const response=await fetch("api/security/findings.csv?"+filters,
+        {cache:"no-store",signal:AbortSignal.timeout(60000)});
+      if(!response.ok)throw Error();
+      const url=URL.createObjectURL(await response.blob());
+      const link=element("a");
+      link.href=url;
+      link.download="control-center-kwetsbaarheden.csv";
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+      downloadStatus.textContent="CSV gedownload.";
+    }catch{
+      downloadStatus.textContent="De CSV kon niet worden gedownload.";
+    }finally{
+      downloading=false;
+      updateDownload();
+    }
   });
   previous.addEventListener("click",()=>search(page-1));
   next.addEventListener("click",()=>search(page+1));

@@ -41,25 +41,33 @@ def route(request):
                                       {"slug": "other_app", "state": "completed", "cached": True}]}})
         else:
             request.fulfill(json={"state": "idle"})
-    elif name.startswith("api/security/findings?"):
+    elif name.startswith(("api/security/findings?", "api/security/findings.csv?")):
         query = parse_qs(urlsplit(request.request.url).query)
         rows = [
-            {"id": "CVE-2026-1234", "title": "TLS validation", "app": "example-app", "package": "openssl",
+            {"id": "CVE-2026-1234", "title": "TLS validation", "app": "example_app", "package": "openssl",
              "installed": "1.0", "fixed": "1.1", "severity": "high"},
-            {"id": "GHSA-example", "title": "Package issue", "app": "other-app", "package": "other",
+            {"id": "GHSA-example", "title": "Package issue", "app": "other_app", "package": "other",
              "installed": "2.0", "fixed": "", "severity": "low"},
+            {"id": "CVE-2026-3456", "title": "Third package", "app": "third_app", "package": "curl",
+             "installed": "3.0", "fixed": "3.1", "severity": "medium"},
         ]
         terms = query.get("q", [""])[0].casefold().split()
         rows = [row for row in rows
                 if all(term in " ".join(row.values()).casefold() for term in terms)
                 and query.get("severity", [row["severity"]])[0] == row["severity"]
-                and query.get("app", [row["app"]])[0] == row["app"]
+                and row["app"] in query.get("app", [row["app"]])
                 and (query.get("fix") != ["available"] or row["fixed"])]
+        if name.startswith("api/security/findings.csv?"):
+            assert query["app"] == ["example_app", "other_app"] and "page" not in query
+            request.fulfill(content_type="text/csv", body="App;Advies-ID\r\n" +
+                            "".join(f"{row['app']};{row['id']}\r\n" for row in rows))
+            return
         request.fulfill(json={"status": "partial", "sampled_at": 1797148800, "page_size": 50,
-                             "total": len(rows), "findings": rows, "apps_with_details": ["example-app", "other-app"],
+                             "total": len(rows), "findings": rows,
+                             "apps_with_details": ["example_app", "other_app", "third_app"],
                              "coverage": [{"slug": slug, "status": "findings", "identity": "matched",
                                            "counts": {"high": 1}, "details_available": True}
-                                          for slug in ("example-app", "other-app")]})
+                                          for slug in ("example_app", "other_app", "third_app")]})
     elif name == "api/security/cves":
         request.fulfill(json={"status": "reported", "apps": []})
     elif name == "api/migration":
@@ -246,7 +254,20 @@ with sync_playwright() as p:
         security.get_by_label("Ernst", exact=True).select_option("low")
         security.get_by_text("Geen bevindingen voor deze filters.").wait_for()
         security.get_by_role("button", name="Filters wissen").click()
+        security.get_by_role("status").get_by_text("3 bevindingen", exact=True).wait_for()
+        security.locator(".security-app-picker summary").click()
+        security.get_by_role("button", name="Selectie wissen").click()
+        assert security.get_by_role("button", name="Exporteren als CSV").is_disabled()
+        security.get_by_role("checkbox", name="example_app").check()
+        security.get_by_role("checkbox", name="other_app").check()
         security.get_by_role("status").get_by_text("2 bevindingen", exact=True).wait_for()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        with page.expect_download() as downloaded:
+            security.get_by_role("button", name="Exporteren als CSV").click()
+        csv_text = downloaded.value.path().read_text()
+        assert "example_app;CVE-2026-1234" in csv_text
+        assert "other_app;GHSA-example" in csv_text
+        assert "third_app" not in csv_text
 
         navigate("migration")
         page.get_by_role("button", name="Prepare selected source").wait_for()

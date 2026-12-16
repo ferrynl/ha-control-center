@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.0-beta.23](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.23)
+
+- Select multiple apps in Security checks and combine app selection with the existing search and filters.
+- Export all filtered findings as a spreadsheet-safe CSV, including rows beyond the current page.
+
 ## [0.2.0-beta.22](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.22)
 
 - Show live security scan phases, active app, elapsed time and progress by unique image and app.
