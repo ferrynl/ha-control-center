@@ -1,6 +1,8 @@
 FROM python:3.13-alpine AS base
 RUN apk upgrade --no-cache \
-    && apk add --no-cache 'sqlite-libs>=3.54.1-r1' \
+    && (apk add --no-cache 'sqlite-libs>=3.54.1-r1' \
+        || apk add --no-cache --repository "https://dl-cdn.alpinelinux.org/alpine/v$(cut -d. -f1,2 /etc/alpine-release)/main" \
+            'sqlite-libs>=3.54.1-r1') \
     && python -m pip uninstall --root-user-action=ignore -y pip \
     && rm -rf /usr/local/lib/python3.13/ensurepip
 WORKDIR /app
