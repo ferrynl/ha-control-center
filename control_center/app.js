@@ -980,10 +980,11 @@ function securityScanControls(section,refreshFindings){
     completed:"Beveiligingsscan voltooid.",
     partial:"Beveiligingsscan voltooid. Een deel van de apps kon niet worden gescand.",
     failed:"Beveiligingsscan mislukt. Controleer de scanworker.",
+    no_apps:"Geen scanbare Home Assistant-apps gevonden in de Docker-inventaris.",
     unavailable:"Scan starten is niet beschikbaar. Start de CVE-worker met --control.",
   };
   function render(data){
-    start.disabled=busy||!["idle","completed","partial","failed"].includes(data.state);
+    start.disabled=busy||!["idle","completed","partial","failed","no_apps"].includes(data.state);
     let label=states[data.state]||states.unavailable;
     if(data.state==="running"&&lastFinished===undefined)lastFinished=null;
     if(data.state!=="running"&&Number.isFinite(data.finished_at)){

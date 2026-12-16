@@ -27,7 +27,7 @@ USER 10001:10001
 ENTRYPOINT ["python", "-m", "control_center.cve_worker"]
 
 FROM base AS web
-ARG CC_VERSION=0.2.0-beta.20
+ARG CC_VERSION=0.2.0-beta.21
 ARG CC_HASS_ARCH
 LABEL io.hass.version="${CC_VERSION}" io.hass.type="app" io.hass.arch="${CC_HASS_ARCH}" \
       org.opencontainers.image.source="https://github.com/ferrynl/ha-control-center"

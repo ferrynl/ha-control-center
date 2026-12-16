@@ -34,6 +34,20 @@ def read(path):
     finally:
         conn.close()
 
+def app_slug(names):
+    """Recognize current Supervisor app names and legacy add-on names."""
+    if not isinstance(names, list):
+        return None
+    slugs = set()
+    for name in names:
+        if not isinstance(name, str):
+            continue
+        for prefix in ("/app_", "/addon_"):
+            if name.startswith(prefix) and valid_slug(name[len(prefix):]):
+                slugs.add(name[len(prefix):])
+    return slugs.pop() if len(slugs) == 1 else None
+
+
 def collect(reader=read):
     try:
         data=reader("/system/df")
@@ -44,16 +58,13 @@ def collect(reader=read):
         for item in (data.get("Containers") or [])[:4096]:
             if not isinstance(item,dict):
                 continue
-            names=item.get("Names")
-            if not isinstance(names,list):
-                continue
-            candidates=[n[7:] for n in names if isinstance(n,str) and n.startswith("/addon_") and valid_slug(n[7:])]
-            if len(candidates)!=1:
+            slug = app_slug(item.get("Names"))
+            if slug is None:
                 continue
             image=images.get(item.get("ImageID"),{}) if isinstance(item.get("ImageID"),str) else {}
             total,shared=image.get("Size"),image.get("SharedSize")
             unique=total-shared if type(total) is int and type(shared) is int and 0<=shared<=total else None
-            row = {"slug": candidates[0], "image_bytes": total,
+            row = {"slug": slug, "image_bytes": total,
                    "unique_image_bytes": unique, "writable_bytes": item.get("SizeRw")}
             image_id = item.get("ImageID")
             if item.get("State") == "running" and isinstance(image_id, str) and re.fullmatch(r"sha256:[a-f0-9]{64}", image_id):

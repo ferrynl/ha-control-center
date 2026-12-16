@@ -5,10 +5,9 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
-from .docker_worker import collect as docker_inventory, read
+from .docker_worker import app_slug, collect as docker_inventory, read
 from .cve_trivy import DIGEST, convert
 from .cve_inventory import MAX_SNAPSHOT_BYTES
-from .storage_inventory import valid_slug
 from .evidence_io import publish
 from .scan_control import SOCKET_NAME, serve
 
@@ -27,11 +26,12 @@ def collect(reader=read,scanner=scan):
     # Reserve space for the envelope and count-only summaries before keeping details.
     detail_budget = MAX_SNAPSHOT_BYTES - 256 * 600
     for item in (data.get("Containers") or [])[:256]:
-        if not isinstance(item,dict) or not isinstance(item.get("Names"),list):continue
-        names=[n[7:] for n in item["Names"] if isinstance(n,str) and n.startswith("/addon_") and valid_slug(n[7:])]
-        digest=item.get("ImageID")
-        if len(names)!=1 or not isinstance(digest,str) or not DIGEST.fullmatch(digest):continue
-        slug=names[0]
+        if not isinstance(item, dict):
+            continue
+        slug = app_slug(item.get("Names"))
+        digest = item.get("ImageID")
+        if slug is None or not isinstance(digest, str) or not DIGEST.fullmatch(digest):
+            continue
         if digest not in cached:
             try:cached[digest]=scanner(digest)
             except (OSError,ValueError,subprocess.SubprocessError):cached[digest]=None
@@ -70,11 +70,14 @@ def main():
             succeeded = sum(row["status"] == "completed" for row in data["apps"])
             failed = len(data["apps"]) - succeeded
             identities_ready = refresh_inventory()
-            if succeeded or not data["apps"]:
+            if succeeded:
                 publish(output, data)
-            state = "failed" if not identities_ready or (failed and not succeeded) else (
-                "partial" if failed else "completed"
-            )
+            if not identities_ready or (failed and not succeeded):
+                state = "failed"
+            elif not data["apps"]:
+                state = "no_apps"
+            else:
+                state = "partial" if failed else "completed"
             return {"state": state, "scanned": succeeded, "failed": failed}
 
         serve(output.with_name(SOCKET_NAME), run_scan, refresh_inventory)

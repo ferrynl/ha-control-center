@@ -22,11 +22,12 @@ class Tests(unittest.TestCase):
             self.assertEqual(read(path,data["sampled_at"]+7201),[])
     def test_scan_reuse_and_failure(self):
         digest="sha256:"+"a"*64
-        items=[{"Names":["/addon_"+s],"ImageID":digest} for s in ("a","b")]
+        items=[{"Names":[name],"ImageID":digest} for name in ("/addon_a","/app_b","/supervisor")]
         calls=[]
         def scanner(identity):
             calls.append(identity)
             raise OSError()
         result=scan(lambda _:{"Containers":items},scanner)
         self.assertEqual(len(calls),1)
+        self.assertEqual([r["slug"] for r in result["apps"]], ["a", "b"])
         self.assertEqual([r["status"] for r in result["apps"]],["failed","failed"])

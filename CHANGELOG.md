@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.0-beta.21](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.21)
+
+- Discover modern Supervisor `app_*` containers in CVE scans and running-image correlation. Legacy `addon_*` names remain supported.
+- Report when no scannable apps were discovered and preserve existing CVE evidence after an empty scan.
+
 ## [0.2.0-beta.20](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.20)
 
 - Start a vulnerability scan from Security checks and follow its status without leaving the dashboard.
