@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.0-beta.25](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.25)
+
+- Het dashboard toont interactieve dag-, week-, maand- en jaarhistorie voor dataverkeer, plus metingen voor beveiliging, netwerk, prestaties, opslag, back-ups, collectoren en migratie.
+- Security maakt de pakketdekking zichtbaar en legt uit wat een nulscore betekent. De tabel en CSV tonen bestand en regel afzonderlijk; de worker gebruikt ook door Trivy gerapporteerde lockfile-regels.
+
 ## [0.2.0-beta.24](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.24)
 
 - Security toont leesbare appnamen, gerapporteerde vindlocaties in de tabel en CSV-export, en concrete redenen voor ontbrekende scandekking. Een scan blijft gekoppeld aan de daadwerkelijk draaiende image. [#54](https://github.com/ferrynl/ha-control-center/issues/54)

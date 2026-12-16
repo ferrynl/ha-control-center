@@ -1,5 +1,8 @@
 FROM python:3.13-alpine AS base
 RUN apk upgrade --no-cache \
+    && (apk add --no-cache 'sqlite-libs>=3.54.1-r1' \
+        || (printf '%s\n' '@sqlite-fix https://dl-cdn.alpinelinux.org/alpine/edge/main' >> /etc/apk/repositories \
+            && apk add --no-cache 'sqlite-libs@sqlite-fix>=3.54.1-r1')) \
     && python -m pip uninstall --root-user-action=ignore -y pip \
     && rm -rf /usr/local/lib/python3.13/ensurepip
 WORKDIR /app
@@ -33,7 +36,7 @@ RUN python -m pip install --no-cache-dir --target /zyxel-runtime \
 
 FROM base AS web
 COPY --from=zyxel-runtime /zyxel-runtime /usr/local/lib/python3.13/site-packages
-ARG CC_VERSION=0.2.0-beta.24
+ARG CC_VERSION=0.2.0-beta.25
 ARG CC_HASS_ARCH
 LABEL io.hass.version="${CC_VERSION}" io.hass.type="app" io.hass.arch="${CC_HASS_ARCH}" \
       org.opencontainers.image.source="https://github.com/ferrynl/ha-control-center"
