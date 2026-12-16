@@ -5,6 +5,8 @@
 - Start a vulnerability scan from Security checks and follow its status without leaving the dashboard.
 - Refresh the security findings and CVE inventory when the scan completes or on demand.
 - Send only fixed commands over a service-owned local socket to the optional scanner worker. A worker handles one scan at a time and refreshes the running image inventory.
+- Pin the upstream Trivy snapshot with patched Go networking dependencies.
+
 
 ## [0.2.0-beta.19](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.19)
 
