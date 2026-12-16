@@ -55,3 +55,16 @@ is outside the current import coverage. Keep the original snapshots available.
    the same records return. Verify the source apps and backups are still usable.
 5. Check OpenWrt, Zyxel and NextDNS timestamps and coverage. Before enabling a
    replacement collector, stop the equivalent legacy collector or publisher.
+
+## Beta 16 upload preview
+
+The browser reports upload progress, then waits for validation. Cancelling the
+preview closes the browser request. If the upload already reached Control
+Center, validation can finish in the background without publishing history.
+An upload import requires the same file digest as the successful preview.
+Local imports retain the existing snapshot-digest check and atomic publication.
+
+On HAOS, check that the imported history and the saved live performance chart
+remain visible after restart. An old imported sample and a current live sample
+can have different measurement scopes. Compare both against their source
+before switching collectors over.

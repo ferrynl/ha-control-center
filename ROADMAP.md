@@ -1,5 +1,9 @@
 # Home Control Center roadmap
 
+## Beta 16
+
+Beta 16 adds local restart-persistent performance and collector history, running-image CVE correlation, digest-bound uploaded imports and storage sorting. Browser upload progress and cancellation of the preview wait are available. Worker installation on HAOS, stopping in-flight server-side imports, direct ICMP, app and router logs, and live migration acceptance remain open.
+
 ## Shipped in the experimental channel
 
 - The combined ingress dashboard covers traffic, network health, storage, backups, performance and local security. Beta 15 adds collector diagnostics and the imported Security Center observations.
@@ -11,9 +15,9 @@
 | Area | Exit criteria |
 | --- | --- |
 | HAOS migration and cutover ([#36](https://github.com/ferrynl/ha-control-center/issues/36), [#6](https://github.com/ferrynl/ha-control-center/issues/6)) | Confirm saved and active settings, imported and live history across restart, rollback and restore, and a cutover without duplicate collectors. |
-| Large imports ([#26](https://github.com/ferrynl/ha-control-center/issues/26)) | Verify real input/table coverage and provide operator progress and cancellation. The synthetic 403 MB snapshot passed the local import and restore path. |
+| Large imports ([#26](https://github.com/ferrynl/ha-control-center/issues/26)) | Verify real input/table coverage and verify progress on real HAOS and add server-side cancellation. The synthetic 403 MB snapshot passed the local import and restore path. |
 | Live security ([#5](https://github.com/ferrynl/ha-control-center/issues/5), [#24](https://github.com/ferrynl/ha-control-center/issues/24)) | Verify running-image CVE correlation and worker deployment on HAOS. Complete safe export and historical diagnostics. |
-| Network ([#4](https://github.com/ferrynl/ha-control-center/issues/4), [#23](https://github.com/ferrynl/ha-control-center/issues/23)) | Validate devices, topology and live collector coverage; add persistent health history and direct ping. |
+| Network ([#4](https://github.com/ferrynl/ha-control-center/issues/4), [#23](https://github.com/ferrynl/ha-control-center/issues/23)) | Validate devices, topology and live collector coverage; verify retained health history and add direct ping. |
 | Storage and hardware ([#1](https://github.com/ferrynl/ha-control-center/issues/1), [#2](https://github.com/ferrynl/ha-control-center/issues/2), [#3](https://github.com/ferrynl/ha-control-center/issues/3)) | Verify app storage attribution, growth coverage and least-privilege SMART access on HAOS. |
 | Dashboard and repository quality ([#8](https://github.com/ferrynl/ha-control-center/issues/8), [#16](https://github.com/ferrynl/ha-control-center/issues/16)) | Complete HAOS display acceptance and verify repository security settings. |
 

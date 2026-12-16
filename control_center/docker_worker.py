@@ -3,6 +3,7 @@ import argparse
 import http.client
 import json
 import os
+import re
 import socket
 import tempfile
 import time
@@ -52,7 +53,12 @@ def collect(reader=read):
             image=images.get(item.get("ImageID"),{}) if isinstance(item.get("ImageID"),str) else {}
             total,shared=image.get("Size"),image.get("SharedSize")
             unique=total-shared if type(total) is int and type(shared) is int and 0<=shared<=total else None
-            rows.append({"slug":candidates[0],"image_bytes":total,"unique_image_bytes":unique,"writable_bytes":item.get("SizeRw")})
+            row = {"slug": candidates[0], "image_bytes": total,
+                   "unique_image_bytes": unique, "writable_bytes": item.get("SizeRw")}
+            image_id = item.get("ImageID")
+            if item.get("State") == "running" and isinstance(image_id, str) and re.fullmatch(r"sha256:[a-f0-9]{64}", image_id):
+                row["running_image_id"] = image_id
+            rows.append(row)
         return {"status":"partial","apps":rows[:256],"sampled_at":time.time()}
     except (OSError,ValueError,TypeError,http.client.HTTPException):
         return {"status":"unavailable","apps":[],"sampled_at":time.time()}

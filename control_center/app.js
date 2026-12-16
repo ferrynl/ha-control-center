@@ -34,7 +34,7 @@ function makeTable(headers) {
     header.append(cell);
   }
   wrapper.append(table);
-  return {wrapper, rows: table.createTBody()};
+  return {wrapper, header, rows: table.createTBody()};
 }
 
 function addRow(rows, cells) {
@@ -166,13 +166,35 @@ async function loadStorage(section) {
     const history = element("div");
     history.setAttribute("aria-live", "polite");
     const views = new Map();
+    const sortable = [];
     for (const app of inventory.apps) {
       const button = element("button", app.name);
       button.type = "button";
       button.setAttribute("aria-pressed", "false");
       button.addEventListener("click", () => select(app));
       views.set(app.slug, button);
-      addRow(table.rows, [button, ...storageCells(app), ...[app.image_bytes,app.unique_image_bytes,app.writable_bytes].map(v=>formatBytes(v??null))]);
+      const sizes = [app.image_bytes, app.unique_image_bytes, app.writable_bytes];
+      addRow(table.rows, [button, ...storageCells(app), ...sizes.map(v=>formatBytes(v??null))]);
+      sortable.push({row: table.rows.lastElementChild, values: [
+        app.name, app.data_bytes, app.config_bytes, app.reported_bytes, app.coverage, ...sizes,
+      ]});
+    }
+    for (const [index, cell] of Array.from(table.header.cells).entries()) {
+      const button = element("button", cell.textContent);
+      button.type = "button";
+      cell.replaceChildren(button);
+      button.addEventListener("click", () => {
+        const ascending = cell.getAttribute("aria-sort") !== "ascending";
+        for (const header of table.header.cells) header.removeAttribute("aria-sort");
+        cell.setAttribute("aria-sort", ascending ? "ascending" : "descending");
+        sortable.sort((a, b) => {
+          const left = a.values[index], right = b.values[index];
+          if (left == null || right == null) return Number(left == null) - Number(right == null);
+          const order = typeof left === "number" ? left - right : left.localeCompare(right);
+          return ascending ? order : -order;
+        });
+        for (const entry of sortable) table.rows.append(entry.row);
+      });
     }
     function select(app) {
       for (const [slug, button] of views) button.setAttribute("aria-pressed", String(slug === app.slug));
@@ -270,7 +292,7 @@ async function loadSmart(section) {
       const data = await getJSON("api/storage/smart");
       const message = element("p", reasons[data.reason] || "SMART status is unavailable.");
       const deviceCount = data.device_count === null ? "Unknown" : data.device_count;
-      const state = element("p", "Collector reporting: " + showFlag(data.worker_alive)
+      const state = element("p", "Enabled: " + showFlag(data.enabled) + " · Collector reporting: " + showFlag(data.worker_alive)
         + " · smartctl available: " + showFlag(data.binary_available) + " · Disks found: " + deviceCount);
       result.replaceChildren(message, state);
       if (data.sampled_at !== null) {
@@ -387,19 +409,19 @@ async function loadPerformance(section) {
     const data=await getJSON("api/performance");
     if(data.status==="unavailable"){
       section.append(element("p","Live performance measurements unavailable."));
-      return;
+    }else{
+      section.append(element("p",data.scope));
+      const table=makeTable(["Resource","Used","Total","Utilization"]);
+      addRow(table.rows,["CPU","Not applicable","Not applicable",formatPercent(data.cpu)]);
+      for(const [label,key] of [["RAM","ram"],["Swap","swap"]]){
+        const row=data[key];
+        addRow(table.rows,[label,formatBytes(row.used_bytes),formatBytes(row.total_bytes),formatPercent(row.percent)]);
+      }
+      section.append(table.wrapper);
     }
-    section.append(element("p",data.scope));
-    const table=makeTable(["Resource","Used","Total","Utilization"]);
-    addRow(table.rows,["CPU","Not applicable","Not applicable",formatPercent(data.cpu)]);
-    for(const [label,key] of [["RAM","ram"],["Swap","swap"]]){
-      const row=data[key];
-      addRow(table.rows,[label,formatBytes(row.used_bytes),formatBytes(row.total_bytes),formatPercent(row.percent)]);
-    }
-    section.append(table.wrapper);
     const history=await getJSON("api/performance/history");
     if(history.samples.length){
-      section.append(element("p","CPU (blue), RAM (green), swap (orange). Last hour; resets on restart."),performanceChart(history.samples));
+      section.append(element("p","CPU (blue), RAM (green), swap (orange). Last hour. "+(history.status==="unavailable"?"Local history unavailable; showing samples from this process.":"")),performanceChart(history.samples));
     }
   } catch {
     section.append(element("p","Performance data or history unavailable."));
@@ -415,8 +437,8 @@ async function loadSecurity(section) {
     section.append(table.wrapper);
     const cves=await getJSON("api/security/cves");
     section.append(element("h3","Central CVE inventory"),element("p",cves.scope||cves.status));
-    const scan=makeTable(["App","Scan status","Critical","High","Medium","Low"]);
-    for(const row of cves.apps)addRow(scan.rows,[row.slug,row.status,...["critical","high","medium","low"].map(k=>String(row.counts?.[k]??"—"))]);
+    const scan=makeTable(["App","Scan status","Running image","Critical","High","Medium","Low"]);
+    for(const row of cves.apps)addRow(scan.rows,[row.slug,row.status,row.running_identity??"Unavailable",...["critical","high","medium","low"].map(k=>String(row.counts?.[k]??"—"))]);
     section.append(measurementChart("Reported CVE findings per app",cves.apps.filter(r=>["findings","no_findings_reported"].includes(r.status)).map(r=>({label:r.slug,...r.counts})),[{key:"critical",label:"Critical"},{key:"high",label:"High"},{key:"medium",label:"Medium"},{key:"low",label:"Low"}],v=>v.toFixed(0)),scan.wrapper);
   } catch {
     section.append(element("p","Runtime security checks unavailable."));
@@ -490,19 +512,36 @@ async function loadMigration(section) {
       const omitted=coverage.unsupported_tables.join(", ");
       return " Imported table coverage: "+imported+". Unsupported tables: "+coverage.unsupported_table_count+(omitted?" ("+omitted+")":"")+".";
     }
-    button.addEventListener("click",async()=>{
+    const cancelPreview=element("button","Cancel upload preview");
+    cancelPreview.type="button";
+    cancelPreview.hidden=true;
+    button.addEventListener("click",()=>{
       if(!file.files.length){result.textContent="Select a backup first.";return;}
       const selected=file.files[0], kind=source.value, max=kind==="bandwidth"?1024*1024*1024:16*1024*1024;
       if(!selected.size||selected.size>max){result.textContent="File exceeds the supported size limit.";return;}
-      approved=null;refreshActions();button.disabled=true;result.textContent="Validating backup…";
-      try{
-        const response=await fetch("api/migration/preview/"+kind,{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":"preview"},body:selected});
-        if(!response.ok)throw Error();
-        const data=await response.json();
-        approved={file:selected,kind};refreshActions();
+      approved=null;refreshActions();button.disabled=true;cancelPreview.hidden=false;
+      result.textContent="Sending backup…";
+      const request=new XMLHttpRequest();
+      request.open("POST","api/migration/preview/"+kind);
+      request.responseType="json";
+      request.setRequestHeader("Content-Type","application/octet-stream");
+      request.setRequestHeader("X-CC-Migration","preview");
+      cancelPreview.onclick=()=>request.abort();
+      request.upload.onprogress=event=>{
+        if(event.lengthComputable)result.textContent="Sending backup: "+Math.floor(100*event.loaded/event.total)+"%.";
+      };
+      request.upload.onload=()=>{result.textContent="Upload sent. Validating backup…";};
+      request.onload=()=>{
+        const data=request.response;
+        if(request.status!==200||!data?.snapshot_sha256){result.textContent="Preview failed. Check backup format and available space.";return;}
+        if(source.value!==kind||file.files[0]!==selected){result.textContent="Selection changed. Run a new preview.";return;}
+        approved={file:selected,kind,digest:data.snapshot_sha256};refreshActions();
         result.textContent="Preview passed: "+data.bandwidth_rows+" traffic rows, "+data.performance_rows+" performance rows. Nothing imported."+coverageText(data);
-      }catch{result.textContent="Preview failed. Check backup format and available space.";}
-      finally{button.disabled=false;}
+      };
+      request.onerror=()=>{result.textContent="Preview connection failed.";};
+      request.onabort=()=>{result.textContent="Preview cancelled in this browser. Server validation may finish in the background.";};
+      request.onloadend=()=>{button.disabled=false;cancelPreview.hidden=true;cancelPreview.onclick=null;};
+      request.send(selected);
     });
     const commit=element("button","Import selected backup");commit.type="button";commit.disabled=true;
     const rollback=element("button","Roll back selected source");rollback.type="button";
@@ -522,7 +561,7 @@ async function loadMigration(section) {
       if(action==="import"&&(!approved||approved.file!==selected||approved.kind!==kind))return;
       commit.disabled=rollback.disabled=restore.disabled=button.disabled=true;
       try{
-        const response=await fetch("api/migration/"+action+"/"+kind,{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":action},body:action==="import"?selected:new Blob([])});
+        const response=await fetch("api/migration/"+action+"/"+kind,{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":action,...(action==="import"?{"X-CC-Snapshot-SHA256":approved.digest}:{})},body:action==="import"?selected:new Blob([])});
         if(!response.ok)throw Error();
         const payload=await response.json();states=payload.imports;approved=null;
         result.textContent=action+" completed. Reload the page to view updated imported history.";
@@ -534,7 +573,7 @@ async function loadMigration(section) {
     rollback.addEventListener("click",()=>operation("rollback"));
     restore.addEventListener("click",()=>operation("restore"));
     refreshActions();
-    section.append(file,button,commit,rollback,restore,result,element("p","Review the preview for supported history and excluded tables."));
+    section.append(file,button,cancelPreview,commit,rollback,restore,result,element("p","Review the preview for supported history and excluded tables."));
     section.append(element("h3","Local migration (no download/upload)"),element("p","A source app must explicitly prepare a local snapshot first. Supported bandwidth tables and performance history are validated and copied. Unknown tables are excluded."));
     const localStatus=element("p");localStatus.setAttribute("role","status");
     const localTable=makeTable(["Source","Local snapshot","Size","Imported history"]);
@@ -663,6 +702,7 @@ async function loadMigration(section) {
         const response=await fetch("api/migration/settings/preview",{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":"settings-preview"},body:selected});
         if(!response.ok)throw Error();
         const data=await response.json(),table=makeTable(["Preference","Value"]);
+        if(source.value!==selectedSource||settingsFile.files[0]!==selected)return;
         reviewedSettings=Object.keys(data.settings).length?data.settings:null;
         saveSettings.disabled=!reviewedSettings;
         for(const [key,value] of Object.entries(data.settings))addRow(table.rows,[key,String(value)]);
@@ -732,19 +772,39 @@ async function loadHealth(section){
   section.append(measurementChart("NextDNS latency and jitter",rows,[{key:"avg_ms",label:"Latency"},{key:"jitter_ms",label:"Jitter"}],v=>v.toFixed(1)+" ms"),measurementChart("DNS unanswered queries",rows,[{key:"loss",label:"Unanswered"}],v=>v.toFixed(0)+"%"));
   const detail=makeTable(["Method","Replies","Latency","Jitter"]);
   for(const r of rows)addRow(detail.rows,[r.method,String(r.received??"—")+" / "+String(r.sent??"—"),r.avg_ms==null?"Unavailable":r.avg_ms+" ms",r.jitter_ms==null?"Unavailable":r.jitter_ms+" ms"]);
-  section.append(detail.wrapper,element("p","DNS unanswered queries are not ICMP packet loss. Direct ping and persistent health history are not yet integrated."));
+  section.append(detail.wrapper,element("p","DNS unanswered queries are separate from ICMP packet loss."));
+  const history=await getJSON("api/network/health-history").catch(()=>null);
+  if(!section.isConnected)return;
+  if(history?.status!=="reported"){
+    section.append(element("p","Saved network health history is unavailable."));
+  }else{
+    const latest=history.samples.filter(row=>row.source==="NextDNS"&&row.results.some(result=>result.method==="doh")).reverse();
+    const points=latest.map(row=>{
+      const doh=row.results.find(result=>result.method==="doh");
+      return {label:new Date(row.checked_at).toLocaleTimeString(),avg_ms:doh.avg_ms,jitter_ms:doh.jitter_ms};
+    });
+    section.append(measurementChart("NextDNS HTTPS history",points,[{key:"avg_ms",label:"Latency"},{key:"jitter_ms",label:"Jitter"}],v=>v.toFixed(1)+" ms","line"));
+  }
   const link=element("a","Configure NextDNS in Network");link.href="#network";section.append(link);
 }
 async function loadIncidents(section){
   const data=await getJSON("api/incidents").catch(()=>null);
   if(!section.isConnected)return;
-  section.append(element("h2","Current collector diagnostics"),element("p","Current status only; historical router and application logs are not yet imported."));
+  section.append(element("h2","Current collector diagnostics"),element("p","Collector status and observed changes."));
   if(!data){section.append(element("p","Diagnostics unavailable."));return;}
   const filter=element("select");filter.setAttribute("aria-label","Filter diagnostic status");
   for(const [key,label] of [["all","All"],["attention","Needs attention"]]){const o=element("option",label);o.value=key;filter.append(o);}
   const panel=element("div");
   function render(){const t=makeTable(["Source","Status","Checked at"]);for(const row of data.entries){if(filter.value==="attention"&&row.status==="reported")continue;addRow(t.rows,[row.source,row.status,row.checked_at||"Unavailable"]);}panel.replaceChildren(t.wrapper);}
   filter.addEventListener("change",render);section.append(filter,panel);render();
+  section.append(element("h3","Recent collector status changes"));
+  if(!data.history?.samples.length){
+    section.append(element("p",data.history?.status==="reported"?"No observed changes yet.":"Saved status history is unavailable."));
+    return;
+  }
+  const history=makeTable(["Source","New status","Observed at"]);
+  for(const row of data.history.samples)addRow(history.rows,[row.source,row.status,new Date(row.checked_at).toLocaleString()]);
+  section.append(history.wrapper);
 }
 
 const icons = {dashboard:"▦",network:"◎",bandwidth:"⇅",security:"◇",performance:"↗",storage:"▤",backups:"◫",health:"♡",incidents:"≡",migration:"⚙"};

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.0-beta.16](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.16)
+
+- Persist the last hour of live performance, seven days of collector status changes and bounded network health observations.
+- Show CVE counts only when the scan matches the latest fresh Docker running-image observation.
+- Show upload preview progress, allow the browser to stop waiting for a preview and bind uploaded imports to the previewed digest.
+- Sort storage measurements by their underlying values, with unknown sizes last. Show the SMART collector's enabled state and retain other Bandwidth measurements when an individual sensor read fails.
+- Check committed whitespace changes in CI.
+
 ## [0.2.0-beta.15](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.15)
 
 - Refresh snapshot and import status after migration actions and clear reviewed settings on source changes, and ignore stale preview responses.
