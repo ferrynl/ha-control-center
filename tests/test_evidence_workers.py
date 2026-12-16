@@ -31,3 +31,22 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(calls),1)
         self.assertEqual([r["slug"] for r in result["apps"]], ["a", "b"])
         self.assertEqual([r["status"] for r in result["apps"]],["failed","failed"])
+
+    def test_scan_reports_real_progress_and_reuse(self):
+        digest = "sha256:" + "a" * 64
+        items = [{"Names": ["/app_" + name], "ImageID": digest} for name in ("one", "two")]
+        events = []
+        calls = []
+
+        def scanner(identity):
+            calls.append(identity)
+            return {"SchemaVersion": 2, "Metadata": {"ImageID": identity}, "Results": [{}]}
+
+        scan(lambda _: {"Containers": items}, scanner,
+             progress=lambda phase, **fields: events.append((phase, fields)),
+             prepare=lambda: calls.append("database"))
+        self.assertEqual(calls, ["database", digest])
+        self.assertEqual([phase for phase, _ in events], ["discovery", "discovery", "database", "scan", "scan", "scan", "scan"])
+        _, final = events[-1]
+        self.assertEqual((final["images_done"], final["apps_done"]), (1, 2))
+        self.assertEqual([app["cached"] for app in final["apps"]], [False, True])

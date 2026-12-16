@@ -11,30 +11,64 @@ from .cve_inventory import MAX_SNAPSHOT_BYTES
 from .evidence_io import publish
 from .scan_control import SOCKET_NAME, serve
 
-def scan(digest):
-    if not DIGEST.fullmatch(digest):raise ValueError("Invalid image ID")
+def update_database():
+    subprocess.run(["trivy", "image", "--download-db-only", "--timeout", "3m", "--quiet"],
+                   check=True, timeout=200, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def scan(digest, skip_db_update=False):
+    if not DIGEST.fullmatch(digest):
+        raise ValueError("Invalid image ID")
     with tempfile.TemporaryDirectory() as work:
-        path=Path(work)/"report.json"
-        subprocess.run(["trivy","image","--image-src","docker","--scanners","vuln","--format","json","--output",str(path),"--timeout","3m","--quiet",digest],check=True,timeout=200,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-        with path.open("rb") as stream:raw=stream.read(16777217)
-        if len(raw)>16777216:raise ValueError("Report too large")
+        path = Path(work) / "report.json"
+        command = ["trivy", "image", "--image-src", "docker", "--scanners", "vuln", "--format", "json",
+                   "--output", str(path), "--timeout", "3m", "--quiet"]
+        if skip_db_update:
+            command.append("--skip-db-update")
+        subprocess.run([*command, digest], check=True, timeout=200,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with path.open("rb") as stream:
+            raw = stream.read(16777217)
+        if len(raw) > 16777216:
+            raise ValueError("Report too large")
         return json.loads(raw)
-def collect(reader=read,scanner=scan):
-    data=reader("/system/df")
-    rows=[]
-    cached={}
-    # Reserve space for the envelope and count-only summaries before keeping details.
-    detail_budget = MAX_SNAPSHOT_BYTES - 256 * 600
+
+
+def collect(reader=read, scanner=scan, progress=None, prepare=None):
+    if progress is None:
+        def progress(phase, **fields):
+            pass
+
+    progress("discovery")
+    data = reader("/system/df")
+    targets = []
     for item in (data.get("Containers") or [])[:256]:
         if not isinstance(item, dict):
             continue
         slug = app_slug(item.get("Names"))
         digest = item.get("ImageID")
-        if slug is None or not isinstance(digest, str) or not DIGEST.fullmatch(digest):
-            continue
-        if digest not in cached:
-            try:cached[digest]=scanner(digest)
-            except (OSError,ValueError,subprocess.SubprocessError):cached[digest]=None
+        if slug is not None and isinstance(digest, str) and DIGEST.fullmatch(digest):
+            targets.append((slug, digest))
+
+    totals = {"apps_total": len(targets), "images_total": len({digest for _, digest in targets})}
+    progress("discovery", **totals, apps_done=0, images_done=0, apps=[])
+    if targets and prepare is not None:
+        progress("database")
+        prepare()
+
+    rows = []
+    cached = {}
+    apps = []
+    # Reserve space for the envelope and count-only summaries before keeping details.
+    detail_budget = MAX_SNAPSHOT_BYTES - 256 * 600
+    for slug, digest in targets:
+        reused = digest in cached
+        progress("scan", active_app=slug, cached=reused)
+        if not reused:
+            try:
+                cached[digest] = scanner(digest)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                cached[digest] = None
         try:
             row = convert(slug, digest, cached[digest])
             size = len(json.dumps(row))
@@ -42,10 +76,14 @@ def collect(reader=read,scanner=scan):
                 row.pop("findings")
             else:
                 detail_budget -= size
-            rows.append(row)
         except ValueError:
-            rows.append({"slug":slug,"digest":digest,"status":"failed","counts":None})
-    return {"sampled_at":time.time(),"apps":rows}
+            row = {"slug": slug, "digest": digest, "status": "failed", "counts": None}
+        rows.append(row)
+        apps.append({"slug": slug, "state": row["status"], "cached": reused})
+        progress("scan", active_app=None, apps_done=len(rows), images_done=len(cached), apps=apps[:])
+    return {"sampled_at": time.time(), "apps": rows}
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--output",required=True)
@@ -65,11 +103,14 @@ def main():
             publish(inventory, data)
             return data["status"] == "partial"
 
-        def run_scan():
-            data = collect()
+        def run_scan(progress):
+            data = collect(scanner=lambda digest: scan(digest, skip_db_update=True),
+                           progress=progress, prepare=update_database)
             succeeded = sum(row["status"] == "completed" for row in data["apps"])
             failed = len(data["apps"]) - succeeded
+            progress("inventory", active_app=None)
             identities_ready = refresh_inventory()
+            progress("publishing")
             if succeeded:
                 publish(output, data)
             if not identities_ready or (failed and not succeeded):

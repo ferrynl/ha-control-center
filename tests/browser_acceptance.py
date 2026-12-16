@@ -29,9 +29,16 @@ def route(request):
         if request.request.method == "POST":
             assert request.request.headers["x-cc-scan"] == "start"
             page.scan_requested = True
-            request.fulfill(status=202, json={"state": "running", "accepted": True})
+            request.fulfill(status=202, json={"state": "running", "accepted": True,
+                "progress": {"phase": "scan", "visited": ["discovery", "database", "scan"],
+                             "images_total": 1, "images_done": 0, "apps_total": 2, "apps_done": 0,
+                             "active_app": "example_app"}})
         elif getattr(page, "scan_requested", False):
-            request.fulfill(json={"state": "completed", "finished_at": 1797148800, "scanned": 2, "failed": 0})
+            request.fulfill(json={"state": "completed", "finished_at": 1797148800, "scanned": 2, "failed": 0,
+                "progress": {"phase": "publishing", "visited": ["discovery", "database", "scan", "inventory", "publishing"],
+                             "images_total": 1, "images_done": 1, "apps_total": 2, "apps_done": 2,
+                             "apps": [{"slug": "example_app", "state": "completed", "cached": False},
+                                      {"slug": "other_app", "state": "completed", "cached": True}]}})
         else:
             request.fulfill(json={"state": "idle"})
     elif name.startswith("api/security/findings?"):
@@ -220,8 +227,14 @@ with sync_playwright() as p:
         security = page.locator("#module-security")
         security.get_by_role("button", name="Scan starten").click()
         security.get_by_text("Beveiligingsscan bezig…", exact=True).wait_for()
+        security.get_by_text("Images scannen · Bezig", exact=True).wait_for()
+        security.get_by_text("Nu scannen: example_app", exact=False).wait_for()
         assert security.get_by_role("button", name="Scan starten").is_disabled()
         security.get_by_text("2 gescand, 0 mislukt.", exact=False).wait_for()
+        security.get_by_text("Resultaten verwerken · Klaar", exact=True).wait_for()
+        security.get_by_text("1 / 1 images verwerkt", exact=False).wait_for()
+        security.get_by_text("Verwerkte apps (2)", exact=True).click()
+        security.get_by_role("cell", name="Scan hergebruikt", exact=True).wait_for()
         security.get_by_role("button", name="Resultaten vernieuwen").click()
 
         security.get_by_role("link", name="CVE-2026-1234").wait_for()

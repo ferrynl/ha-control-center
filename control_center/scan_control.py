@@ -9,11 +9,13 @@ from pathlib import Path
 import socket
 import stat
 import struct
+from threading import Lock
 import time
 
 from .evidence_io import SHARED_EVIDENCE_DIRECTORY
 
 SOCKET_NAME = "scan.sock"
+MAX_REPLY_BYTES = 128 * 1024
 SCAN_INTERVAL = 21600
 INVENTORY_INTERVAL = 3600
 LOGGER = logging.getLogger(__name__)
@@ -45,7 +47,10 @@ def ask_worker(command):
                 raise PermissionError("Unexpected scan worker owner")
             connection.sendall(command.encode("ascii") + b"\n")
             with connection.makefile("rb") as stream:
-                result = json.loads(stream.readline(2048))
+                reply = stream.readline(MAX_REPLY_BYTES + 1)
+                if len(reply) > MAX_REPLY_BYTES:
+                    raise ValueError("Oversized scan worker reply")
+                result = json.loads(reply)
                 if (not isinstance(result, dict) or result.get("state") not in
                         ("idle", "running", "completed", "partial", "failed", "no_apps") or
                         type(result.get("accepted")) is not bool):
@@ -101,6 +106,8 @@ class ScanJobs:
         self.active = None
         self.inventory = None
         self.state = {"state": "idle", "started_at": None, "finished_at": None}
+        self.progress_lock = Lock()
+        self.progress = {}
         self.next_scan = 0
         self.next_inventory = 0
 
@@ -108,8 +115,17 @@ class ScanJobs:
         if self.active is not None:
             return False
         self.state = {"state": "running", "started_at": self.clock(), "finished_at": None}
-        self.active = self.executor.submit(self.scan)
+        with self.progress_lock:
+            self.progress = {"phase": "discovery", "visited": ["discovery"]}
+        self.active = self.executor.submit(self.scan, self.update_progress)
         return True
+
+    def update_progress(self, phase, **fields):
+        with self.progress_lock:
+            visited = self.progress["visited"]
+            if phase not in visited:
+                self.progress["visited"] = [*visited, phase]
+            self.progress.update(phase=phase, **fields)
 
     def tick(self):
         now = self.clock()
@@ -137,7 +153,8 @@ class ScanJobs:
 
     def response(self, command):
         accepted = command == b"start\n" and self.start()
-        return {**self.state, "accepted": accepted}
+        with self.progress_lock:
+            return {**self.state, "accepted": accepted, "progress": dict(self.progress)}
 
 
 def serve(path, scan, refresh_inventory):
