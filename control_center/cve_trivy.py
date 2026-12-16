@@ -82,7 +82,7 @@ def package_lines(packages):
     return by_id
 
 
-def convert(slug, digest, report):
+def convert(slug, digest, report, *, inventory_requested=False):
     if not valid_slug(slug) or not isinstance(digest, str) or not DIGEST.fullmatch(digest):
         raise ValueError("Invalid image identity")
     if not isinstance(report, dict) or report.get("SchemaVersion") != 2 or not isinstance(report.get("Results"), list) or not report["Results"]:
@@ -152,6 +152,6 @@ def convert(slug, digest, report):
         counts[finding["severity"]] += 1
     row = {"slug": slug, "digest": digest, "status": "completed", "counts": counts,
            "findings": list(findings.values())}
-    if inventory_reported:
+    if inventory_reported or inventory_requested:
         row["packages"] = package_count
     return row

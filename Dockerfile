@@ -36,7 +36,7 @@ RUN python -m pip install --no-cache-dir --target /zyxel-runtime \
 
 FROM base AS web
 COPY --from=zyxel-runtime /zyxel-runtime /usr/local/lib/python3.13/site-packages
-ARG CC_VERSION=0.2.0-beta.26
+ARG CC_VERSION=0.2.0-beta.27
 ARG CC_HASS_ARCH
 LABEL io.hass.version="${CC_VERSION}" io.hass.type="app" io.hass.arch="${CC_HASS_ARCH}" \
       org.opencontainers.image.source="https://github.com/ferrynl/ha-control-center"

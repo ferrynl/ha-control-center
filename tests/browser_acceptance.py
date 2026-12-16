@@ -42,7 +42,10 @@ def route(request):
                              "images_total": 1, "images_done": 0, "apps_total": 2, "apps_done": 0,
                              "active_app": "example_app"}})
         elif getattr(page, "scan_requested", False):
-            request.fulfill(json={"state": "completed", "finished_at": 1797148800, "scanned": 2, "failed": 0,
+            request.fulfill(json={"state": "completed", "finished_at": 1797148800, "started_at": 1797148799, "scanned": 2, "failed": 0,
+                "snapshot_at": 1797148800,
+                "events": [{"phase": "scan", "event": "app_start", "slug": "example_app", "at": 1797148799},
+                           {"phase": "scan", "event": "app_end", "slug": "example_app", "at": 1797148799.2, "packages": 36}],
                 "progress": {"phase": "publishing", "visited": ["discovery", "database", "scan", "inventory", "publishing"],
                              "images_total": 1, "images_done": 1, "apps_total": 2, "apps_done": 2,
                              "apps": [{"slug": "example_app", "state": "completed", "cached": False},
@@ -77,7 +80,7 @@ def route(request):
                                            "counts": {"high": 1}, "details_available": True}
                                           for slug in ("example_app", "other_app", "third_app")]})
     elif name == "api/security/cves":
-        request.fulfill(json={"status": "reported", "apps": [{"slug":"23e0b5b5_example_app", "running_identity":"matched", "status":"findings", "counts":{"high": 2}}]})
+        request.fulfill(json={"status": "reported", "sampled_at": 1797148800, "worker_version": "0.2.0-beta.27", "apps": [{"slug":"23e0b5b5_example_app", "running_identity":"matched", "status":"findings", "counts":{"high": 2}}]})
     elif name == "api/migration":
         request.fulfill(json={"scope": "Read-only source discovery", "sources": [
             {"source": "bandwidth", "status": "detected", "version": "0.30.6"}],
@@ -279,6 +282,9 @@ with sync_playwright() as p:
         assert security.get_by_role("button", name="Scan starten").is_disabled()
         security.get_by_text("2 gescand, 0 mislukt.", exact=False).wait_for()
         security.get_by_text("Resultaten verwerken · Klaar", exact=True).wait_for()
+        security.get_by_role("cell", name="Image aan Trivy doorgegeven", exact=True).wait_for()
+        security.get_by_role("cell", name="Gereed · 36 pakketten", exact=True).wait_for()
+        security.get_by_text("Resultaten horen bij deze scan", exact=False).wait_for()
         security.get_by_text("1 / 1 images verwerkt", exact=False).wait_for()
         security.get_by_text("Verwerkte apps (2)", exact=True).click()
         security.get_by_role("cell", name="Scan hergebruikt", exact=True).wait_for()

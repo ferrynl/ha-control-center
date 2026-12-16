@@ -177,3 +177,10 @@ main{padding:24px clamp(16px,3vw,40px);min-width:0;width:100%}.page-header{displ
 .finding-evidence dt{font-weight:650}
 .finding-evidence dd{margin:0}
 .finding-evidence ul{padding-inline-start:1.4rem}
+
+.scan-timeline h3{margin-block:14px 0}
+.scan-timeline .table-scroll{max-height:23rem;overflow:auto}
+.scan-timeline th{position:sticky;top:0;z-index:1}
+.scan-timeline[hidden]{display:none}
+.scan-provenance:empty{display:none}
+.scan-provenance[data-state="partial"]{color:var(--text);font-weight:650}

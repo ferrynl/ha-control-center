@@ -1,5 +1,9 @@
 # Home Control Center roadmap
 
+## Beta 27
+
+Use the scan timeline and snapshot check to confirm on-device progress, the failed app and Control Center package coverage. Track physical HAOS verification in [#61](https://github.com/ferrynl/ha-control-center/issues/61) and [#54](https://github.com/ferrynl/ha-control-center/issues/54).
+
 ## Beta 26
 
 Verify scan phase telemetry and current-image evidence on the physical HAOS system in [#61](https://github.com/ferrynl/ha-control-center/issues/61), [#62](https://github.com/ferrynl/ha-control-center/issues/62) and [#54](https://github.com/ferrynl/ha-control-center/issues/54). Track the CodeQL TLS fix and disposition of the existing HAOS bootstrap alert in [#63](https://github.com/ferrynl/ha-control-center/issues/63).

@@ -1097,6 +1097,13 @@ function vulnerabilitySearch(section, appName) {
   return {refresh:()=>search(1), select:slug=>{chooseApps(new Set([slug]));appSummary.focus();}};
 }
 
+const scanFailureLabels={
+  timeout:"De scanner heeft de tijdslimiet bereikt",
+  scanner_error:"Trivy kon de image niet scannen",
+  report_unavailable:"Scanrapport kon niet worden gelezen",
+  invalid_report:"Scanrapport was ongeldig of hoorde bij een andere image",
+};
+
 function securityScanControls(section,refreshFindings,appName){
   const toolbar=element("div");
   toolbar.className="security-page";
@@ -1135,13 +1142,34 @@ function securityScanControls(section,refreshFindings,appName){
   details.append(detailsLabel,detailBody);
   const operation=element("p");
   operation.className="scan-current-operation";
-  progressPanel.append(operation,phaseList,imageProgress,summary,details);
+  const timeline=element("div");
+  timeline.className="scan-timeline";
+  const timelineLabel=element("h3","Verloop van deze scan");
+  const timelineBody=element("div");
+  timeline.append(timelineLabel,timelineBody);
+  const provenance=element("p");
+  provenance.className="scan-provenance";
+  progressPanel.append(operation,phaseList,imageProgress,summary,timeline,details,provenance);
   status.after(progressPanel);
 
   function renderProgress(data){
     const progress=data.progress;
     const running=data.state==="running";
-    progressPanel.hidden=!progress?.phase&&!running;
+    const events=Array.isArray(data.events)?data.events:[];
+    timeline.hidden=!events.length;
+    progressPanel.hidden=!progress?.phase&&!running&&!data.finished_at;
+    if(events.length){
+      const log=makeTable(["Verstreken","App of fase","Gebeurtenis"]);
+      for(const row of events.slice().reverse()){
+        const elapsed=Math.max(0,row.at-data.started_at);
+        const description=row.event==="app_start"?(row.cached?"Resultaat van dezelfde image hergebruiken":"Image aan Trivy doorgegeven"):
+          row.event==="app_end"?(row.reason?(scanFailureLabels[row.reason]||"Scan mislukt"):
+            Number.isFinite(row.packages)?"Gereed · "+row.packages+" pakketten":"Gereed · geen pakketinventaris ontvangen"):"Fase gestart";
+        addRow(log.rows,[elapsed.toLocaleString("nl-NL",{minimumFractionDigits:1,maximumFractionDigits:1})+" s",
+          row.slug?appName(row.slug):phaseLabels[row.phase]||row.phase,description]);
+      }
+      timelineBody.replaceChildren(log.wrapper);
+    }
     if(progressPanel.hidden)return;
     const available=Boolean(progress?.phase);
     phaseList.hidden=!available;
@@ -1196,13 +1224,24 @@ function securityScanControls(section,refreshFindings,appName){
       const table=makeTable(["App","Resultaat"]);
       for(const row of apps){
         const outcome=row.state==="completed"?(row.cached?"Scan hergebruikt":"Gescand"):
-          (row.cached?"Gedeelde scan mislukt":"Scan mislukt");
+          (row.reason?(scanFailureLabels[row.reason]||"Scan mislukt"):(row.cached?"Gedeelde scan mislukt":"Scan mislukt"));
         addRow(table.rows,[appName(row.slug),outcome]);
       }
       detailBody.append(table.wrapper);
     }
   }
-  let busy=false, timer, lastFinished;
+  let busy=false, timer, lastFinished, evidenceRequest=0;
+  async function checkEvidence(data){
+    const request=++evidenceRequest;
+    provenance.textContent="";
+    if(!Number.isFinite(data.snapshot_at))return;
+    const evidence=await getJSON("api/security/cves").catch(()=>null);
+    if(request!==evidenceRequest||!section.isConnected)return;
+    const matches=evidence?.sampled_at===data.snapshot_at;
+    provenance.textContent=matches?"Resultaten horen bij deze scan · worker "+
+      (evidence.worker_version||"versie onbekend"):"De app leest het rapport van deze scan nog niet. Controleer of de app en worker dezelfde scanmap gebruiken.";
+    provenance.dataset.state=matches?"reported":"partial";
+  }
   const states={
     idle:"De scanworker is klaar.",
     running:"Beveiligingsscan bezig…",
@@ -1215,12 +1254,19 @@ function securityScanControls(section,refreshFindings,appName){
   function render(data){
     start.disabled=busy||!["idle","completed","partial","failed","no_apps"].includes(data.state);
     let label=states[data.state]||states.unavailable;
-    if(data.state==="running"&&lastFinished===undefined)lastFinished=null;
+    if(data.state==="running"){
+      if(lastFinished===undefined)lastFinished=null;
+      ++evidenceRequest;
+      provenance.textContent="";
+    }
     if(data.state!=="running"&&Number.isFinite(data.finished_at)){
       label+=" "+new Date(data.finished_at*1000).toLocaleString("nl-NL")+".";
       if(Number.isFinite(data.scanned)&&Number.isFinite(data.failed))
         label+=" "+data.scanned+" gescand, "+data.failed+" mislukt.";
-      if(lastFinished!==undefined&&lastFinished!==data.finished_at)refreshFindings();
+      if(lastFinished!==data.finished_at){
+        checkEvidence(data);
+        if(lastFinished!==undefined)refreshFindings();
+      }
       lastFinished=data.finished_at;
     }
     status.textContent=label;
@@ -1233,7 +1279,7 @@ function securityScanControls(section,refreshFindings,appName){
     busy=false;
     if(!section.isConnected)return;
     render(data);
-    schedule(data.state==="running"?2000:10000);
+    schedule(data.state==="running"?750:10000);
   }
   function schedule(delay){
     clearTimeout(timer);
@@ -1254,7 +1300,7 @@ function securityScanControls(section,refreshFindings,appName){
     busy=false;
     if(!section.isConnected)return;
     render(data);
-    schedule(data.state==="running"?2000:10000);
+    schedule(data.state==="running"?750:10000);
   });
   refresh.addEventListener("click",()=>{
     refreshFindings();
@@ -1269,7 +1315,16 @@ async function loadCveCoverage(panel, appName, selectApp) {
     if(!panel.isConnected)return;
     const scan=makeTable(["App","Scanstatus","Draaiende image","Gedetecteerde pakketten","Kritiek","Hoog","Middel","Laag","Onbekend"]);
     const statusLabels={findings:"Bekende CVE’s gemeld",no_findings_reported:"Geen bekende CVE’s gemeld",unscanned:"Nog geen scan",unknown:"Onvolledig"};
-    for(const row of cves.apps)addRow(scan.rows,[appName(row.slug),row.status==="no_findings_reported"&&!row.packages?"Nul gemeld · geen aangetoonde pakketdekking":statusLabels[row.status]??row.status,({identity_mismatch:"Andere image gescand",identity_unavailable:"Image-ID onbekend",not_running:"App staat stil",matched:"Gekoppeld",unscanned:"Nog geen scan"})[row.running_identity]??"—",String(row.counts?row.packages??"Onbekend":"—"),...["critical","high","medium","low","unknown"].map(k=>String(row.counts?.[k]??"—"))]);
+    for(const row of cves.apps){
+      const unverifiedZero=row.status==="no_findings_reported"&&!row.packages;
+      const label=row.reason?(scanFailureLabels[row.reason]||"Scan mislukt"):unverifiedZero?
+        (row.packages===0?"Geen pakketten gedetecteerd":"Onbekend · pakketinventaris ontbreekt"):
+        statusLabels[row.status]??row.status;
+      const identity=({identity_mismatch:"Andere image gescand",identity_unavailable:"Image-ID onbekend",
+        not_running:"App staat stil",matched:"Gekoppeld",unscanned:"Nog geen scan"})[row.running_identity]??"—";
+      addRow(scan.rows,[appName(row.slug),label,identity,String(row.counts?row.packages??"Onbekend":"—"),
+        ...["critical","high","medium","low","unknown"].map(key=>String(unverifiedZero?"—":row.counts?.[key]??"—"))]);
+    }
     const ranked=cves.apps.filter(row=>row.running_identity==="matched"&&row.counts&&Object.values(row.counts).some(Boolean))
       .sort((a,b)=>b.counts.critical-a.counts.critical||b.counts.high-a.counts.high||b.counts.medium-a.counts.medium||b.counts.low-a.counts.low);
     const ranking=makeTable(["App","Kritiek","Hoog","Middel","Laag","Totaal"]);

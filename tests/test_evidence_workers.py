@@ -31,6 +31,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(calls),1)
         self.assertEqual([r["slug"] for r in result["apps"]], ["a", "b"])
         self.assertEqual([r["status"] for r in result["apps"]],["failed","failed"])
+        self.assertEqual([r["reason"] for r in result["apps"]],["report_unavailable","report_unavailable"])
 
     def test_scan_reports_real_progress_and_reuse(self):
         digest = "sha256:" + "a" * 64
@@ -50,3 +51,4 @@ class Tests(unittest.TestCase):
         _, final = events[-1]
         self.assertEqual((final["images_done"], final["apps_done"]), (1, 2))
         self.assertEqual([app["cached"] for app in final["apps"]], [False, True])
+        self.assertEqual([app["packages"] for app in final["apps"]], [0, 0])

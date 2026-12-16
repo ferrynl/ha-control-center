@@ -86,3 +86,10 @@ to see phase and per-app progress. The status socket and evidence mount are unch
 ### Interpreting a zero result
 
 A digest match confirms that the results apply to the currently running image. Trivy matches known advisories against the packages it detected. Check the detected-package count in Security after a new scan with the beta 25 worker. Older snapshots may lack package coverage. File and line evidence comes from the scanner's package path or exact package ID and lockfile location. System package advisories commonly have no source line.
+
+
+### Rerunning a scan on HAOS
+
+Keep the existing evidence files and worker cache. The worker atomically replaces the published snapshot after scanning. The socket, evidence directory and database cache are part of the working setup. Emptying them cannot generate an advisory source line.
+
+With beta 27 or later, the scan panel verifies that the view uses the snapshot published by the connected worker for that run. If it reports a mismatch, compare the worker's output mount with the app's evidence directory. An explicit `CC_CVE_SNAPSHOT` overrides the app's default shared snapshot path. The app and worker should reference the same file. Compare the active worker image with `docker inspect control-center-cve --format '{{.Config.Image}}'` if the installation uses that container name.
