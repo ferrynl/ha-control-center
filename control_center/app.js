@@ -817,7 +817,7 @@ function friendlyApp(slug) {
   return slug.replace(/^[a-f0-9]{8}_/i,"");
 }
 
-function vulnerabilitySearch(section) {
+function vulnerabilitySearch(section, appName) {
   const panel=element("div");
   panel.className="security-search";
   panel.append(element("h2","Kwetsbaarheden zoeken"),
@@ -908,7 +908,7 @@ function vulnerabilitySearch(section) {
           chooseApps(next);
         });
         appInputs.set(slug,checkbox);
-        appChoices.append(labeled(friendlyApp(slug),checkbox));
+        appChoices.append(labeled(appName(slug),checkbox));
       }
     }
     refreshAppChecks();
@@ -938,7 +938,7 @@ function vulnerabilitySearch(section) {
       if(row.identity==="identity_mismatch"&&row.scanned_digest&&row.running_digest){
         evidence.title="Gescand "+row.scanned_digest+" · Draait "+row.running_digest;
       }
-      addRow(table.rows,[friendlyApp(row.slug),evidence,String(row.packages??"Onbekend"),total===null?"—":String(total),row.details_available?"Beschikbaar":"Niet beschikbaar"]);
+      addRow(table.rows,[appName(row.slug),evidence,String(row.packages??"Onbekend"),total===null?"—":String(total),row.details_available?"Beschikbaar":"Niet beschikbaar"]);
     }
     if(data.coverage.length)nodes.push(table.wrapper);
     else nodes.push(element("p","Geen apps met beschikbare scangegevens."));
@@ -972,7 +972,7 @@ function vulnerabilitySearch(section) {
     const coverageNote=data.coverage.some(row=>!row.details_available)?" · Details voor "+available+" van "+data.coverage.length+" apps.":"";
     status.textContent=(data.total===0?"Geen bevindingen voor deze filters.":data.total+" "+(data.total===1?"bevinding":"bevindingen"))+coverageNote;
     if(!data.findings.length)return;
-    const table=makeTable(["Advies-ID en titel","Ernst","App","Pakket","Geïnstalleerd","Fixversie","Bestand","Regel"]);
+    const table=makeTable(["Advies-ID en titel","Ernst","App","Scanbewijs","Pakket","Geïnstalleerd","Fixversie","Bestand","Regel"]);
     table.wrapper.tabIndex=0;
     table.wrapper.setAttribute("aria-label","Gevonden kwetsbaarheden");
     for(const row of data.findings){
@@ -989,9 +989,24 @@ function vulnerabilitySearch(section) {
       const badge=element("span",severities[row.severity]||"Onbekend");
       badge.className="security-severity";
       badge.dataset.severity=row.severity;
-      const appButton=element("button",friendlyApp(row.app));appButton.type="button";
+      const appButton=element("button",appName(row.app));appButton.type="button";
       appButton.addEventListener("click",()=>{chooseApps(new Set([row.app]));appSummary.focus();});
-      addRow(table.rows,[advisory,badge,appButton,row.package||"—",row.installed||"—",row.fixed||"Geen fix gemeld",row.file||"Niet gerapporteerd",row.line?String(row.line):"—"]);
+      const proof=element("details");
+      proof.className="finding-evidence";
+      proof.append(element("summary","Bewijs bekijken"));
+      const facts=element("dl");
+      for(const [label,value] of [["Scandoel",row.target],["Pakket-ID",row.package_id],["PURL",row.purl],
+        ["Adviesbron",row.source],["Imagelaag",row.layer],["Gescande image",row.scanned_digest]]){
+        if(value)facts.append(element("dt",label),element("dd",value));
+      }
+      proof.append(facts);
+      if(row.package_files?.length){
+        const paths=element("ul");
+        for(const file of row.package_files)paths.append(element("li",file));
+        proof.append(element("p","Bestanden in het aangetroffen pakket"),paths);
+      }
+      if(!row.file)proof.append(element("p","Deze melding is gekoppeld aan de aangetroffen pakketversie. Trivy gaf geen bronlocatie voor de kwetsbaarheid."));
+      addRow(table.rows,[advisory,badge,appButton,proof,row.package||"—",row.installed||"—",row.fixed||"Geen fix gemeld",row.file||"—",row.line?String(row.line):"—"]);
     }
     result.append(table.wrapper);
   }
@@ -1079,10 +1094,10 @@ function vulnerabilitySearch(section) {
   previous.addEventListener("click",()=>search(page-1));
   next.addEventListener("click",()=>search(page+1));
   search(1);
-  return () => search(1);
+  return {refresh:()=>search(1), select:slug=>{chooseApps(new Set([slug]));appSummary.focus();}};
 }
 
-function securityScanControls(section,refreshFindings){
+function securityScanControls(section,refreshFindings,appName){
   const toolbar=element("div");
   toolbar.className="security-page";
   const start=element("button","Scan starten");
@@ -1118,13 +1133,27 @@ function securityScanControls(section,refreshFindings){
   const detailsLabel=element("summary","Verwerkte apps");
   const detailBody=element("div");
   details.append(detailsLabel,detailBody);
-  progressPanel.append(phaseList,imageProgress,summary,details);
+  const operation=element("p");
+  operation.className="scan-current-operation";
+  progressPanel.append(operation,phaseList,imageProgress,summary,details);
   status.after(progressPanel);
 
   function renderProgress(data){
     const progress=data.progress;
-    progressPanel.hidden=!progress?.phase;
+    const running=data.state==="running";
+    progressPanel.hidden=!progress?.phase&&!running;
     if(progressPanel.hidden)return;
+    const available=Boolean(progress?.phase);
+    phaseList.hidden=!available;
+    const worker=data.worker_version?" · CVE-worker "+data.worker_version:"";
+    operation.textContent=available?(running?"Nu bezig · "+(phaseLabels[progress.phase]||progress.phase):"Laatste fase · "+(phaseLabels[progress.phase]||progress.phase))+worker:
+      "De verbonden CVE-worker meldt geen scanfasen. Controleer of de worker is bijgewerkt en met --control draait."+worker;
+    if(!available){
+      imageProgress.hidden=true;
+      details.hidden=true;
+      summary.textContent=Number.isFinite(data.started_at)?"Gestart om "+new Date(data.started_at*1000).toLocaleTimeString("nl-NL"):"";
+      return;
+    }
     const visited=Array.isArray(progress.visited)?progress.visited:[progress.phase];
     for(const {key,label,row} of phases){
       const current=key===progress.phase;
@@ -1147,12 +1176,16 @@ function securityScanControls(section,refreshFindings){
       parts.push(progress.apps_done+" / "+progress.apps_total+" apps verwerkt");
     }
     if(progress.active_app&&data.state==="running"){
-      parts.push((progress.cached?"Scan hergebruiken voor ":"Nu scannen: ")+progress.active_app);
+      parts.push((progress.cached?"Scan hergebruiken voor ":"Nu scannen: ")+appName(progress.active_app));
     }
     if(Number.isFinite(data.started_at)){
       const until=Number.isFinite(data.finished_at)?data.finished_at:Date.now()/1000;
       const elapsed=Math.max(0,Math.floor(until-data.started_at));
       parts.push(Math.floor(elapsed/60)+" min "+elapsed%60+" s");
+    }
+    if(running&&Number.isFinite(progress.phase_started_at)){
+      const elapsed=Math.max(0,Math.floor(Date.now()/1000-progress.phase_started_at));
+      parts.push("Huidige stap "+Math.floor(elapsed/60)+" min "+elapsed%60+" s");
     }
     summary.textContent=parts.join(" · ");
     const apps=Array.isArray(progress.apps)?progress.apps:[];
@@ -1164,7 +1197,7 @@ function securityScanControls(section,refreshFindings){
       for(const row of apps){
         const outcome=row.state==="completed"?(row.cached?"Scan hergebruikt":"Gescand"):
           (row.cached?"Gedeelde scan mislukt":"Scan mislukt");
-        addRow(table.rows,[friendlyApp(row.slug),outcome]);
+        addRow(table.rows,[appName(row.slug),outcome]);
       }
       detailBody.append(table.wrapper);
     }
@@ -1230,27 +1263,47 @@ function securityScanControls(section,refreshFindings){
   check();
 }
 
-async function loadCveCoverage(panel) {
+async function loadCveCoverage(panel, appName, selectApp) {
   try {
     const cves=await getJSON("api/security/cves");
     if(!panel.isConnected)return;
     const scan=makeTable(["App","Scanstatus","Draaiende image","Gedetecteerde pakketten","Kritiek","Hoog","Middel","Laag","Onbekend"]);
     const statusLabels={findings:"Bekende CVE’s gemeld",no_findings_reported:"Geen bekende CVE’s gemeld",unscanned:"Nog geen scan",unknown:"Onvolledig"};
-    for(const row of cves.apps)addRow(scan.rows,[friendlyApp(row.slug),row.status==="no_findings_reported"&&!row.packages?"Nul gemeld · geen aangetoonde pakketdekking":statusLabels[row.status]??row.status,({identity_mismatch:"Andere image gescand",identity_unavailable:"Image-ID onbekend",not_running:"App staat stil",matched:"Gekoppeld",unscanned:"Nog geen scan"})[row.running_identity]??"—",String(row.counts?row.packages??"Onbekend":"—"),...["critical","high","medium","low","unknown"].map(k=>String(row.counts?.[k]??"—"))]);
-    panel.replaceChildren(element("h3","Central CVE inventory"),element("p","Een gekoppelde scan hoort bij de draaiende image. Nul betekent dat Trivy geen bekende CVE’s meldde binnen de gedetecteerde pakketten."),measurementChart("Reported CVE findings per app",cves.apps.filter(r=>["findings","no_findings_reported"].includes(r.status)).map(r=>({label:friendlyApp(r.slug),...r.counts})),[{key:"critical",label:"Critical"},{key:"high",label:"High"},{key:"medium",label:"Medium"},{key:"low",label:"Low"}],v=>v.toFixed(0)),scan.wrapper);
+    for(const row of cves.apps)addRow(scan.rows,[appName(row.slug),row.status==="no_findings_reported"&&!row.packages?"Nul gemeld · geen aangetoonde pakketdekking":statusLabels[row.status]??row.status,({identity_mismatch:"Andere image gescand",identity_unavailable:"Image-ID onbekend",not_running:"App staat stil",matched:"Gekoppeld",unscanned:"Nog geen scan"})[row.running_identity]??"—",String(row.counts?row.packages??"Onbekend":"—"),...["critical","high","medium","low","unknown"].map(k=>String(row.counts?.[k]??"—"))]);
+    const ranked=cves.apps.filter(row=>row.running_identity==="matched"&&row.counts&&Object.values(row.counts).some(Boolean))
+      .sort((a,b)=>b.counts.critical-a.counts.critical||b.counts.high-a.counts.high||b.counts.medium-a.counts.medium||b.counts.low-a.counts.low);
+    const ranking=makeTable(["App","Kritiek","Hoog","Middel","Laag","Totaal"]);
+    for(const row of ranked.slice(0,10)){
+      const button=element("button",appName(row.slug));
+      button.type="button";
+      button.addEventListener("click",()=>selectApp(row.slug));
+      addRow(ranking.rows,[button,...["critical","high","medium","low"].map(key=>String(row.counts[key]??0)),
+        String(Object.values(row.counts).reduce((sum,value)=>sum+value,0))]);
+    }
+    const coverage=element("details");
+    coverage.open=true;
+    coverage.append(element("summary","Scandekking per app ("+cves.apps.length+")"),scan.wrapper);
+    panel.replaceChildren(element("h3","Central CVE inventory"),
+      element("p","Nul betekent dat Trivy geen bekende CVE’s meldde binnen de gedetecteerde pakketten."));
+    if(ranked.length)panel.append(element("h3","Apps met de ernstigste bevindingen"),ranking.wrapper);
+    panel.append(coverage);
   } catch {
     if(panel.isConnected)panel.replaceChildren(element("p","CVE evidence unavailable."));
   }
 }
 
 async function loadSecurity(section) {
-  const refreshFindings=vulnerabilitySearch(section);
+  const storage=await getJSON("api/storage").catch(()=>null);
+  if(!section.isConnected)return;
+  const names=new Map((storage?.apps||[]).filter(app=>app.name&&app.name!==app.slug).map(app=>[app.slug,app.name]));
+  const appName=slug=>names.get(slug)||friendlyApp(slug);
+  const findings=vulnerabilitySearch(section,appName);
   const coverage=element("div");
   function refreshSecurity(){
-    refreshFindings();
-    loadCveCoverage(coverage);
+    findings.refresh();
+    loadCveCoverage(coverage,appName,findings.select);
   }
-  securityScanControls(section,refreshSecurity);
+  securityScanControls(section,refreshSecurity,appName);
   try {
     const data=await getJSON("api/security");
     section.append(element("p",data.scope));
@@ -1262,7 +1315,7 @@ async function loadSecurity(section) {
   }
 
   section.append(coverage);
-  loadCveCoverage(coverage);
+  loadCveCoverage(coverage,appName,findings.select);
 
   try {
     const imported=await getJSON("api/imported-history");

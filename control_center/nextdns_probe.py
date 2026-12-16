@@ -60,9 +60,16 @@ def answer_ok(query, answer):
             and len(answer) > len(query))
 
 
+def tls_context():
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_default_certs()
+    return context
+
+
 def exchange(method, host, profile, query):
     if method == "doh":
-        connection = http.client.HTTPSConnection(host, timeout=TIMEOUT)
+        connection = http.client.HTTPSConnection(host, timeout=TIMEOUT, context=tls_context())
         try:
             connection.request("POST", "/" + profile, body=query, headers={
                 "Content-Type": "application/dns-message", "Accept": "application/dns-message",
@@ -75,7 +82,7 @@ def exchange(method, host, profile, query):
             connection.close()
     if method == "dot":
         with socket.create_connection((host, 853), timeout=TIMEOUT) as connection:
-            with ssl.create_default_context().wrap_socket(connection, server_hostname=host) as tls:
+            with tls_context().wrap_socket(connection, server_hostname=host) as tls:
                 tls.sendall(struct.pack("!H", len(query)) + query)
                 with tls.makefile("rb") as response:
                     length = response.read(2)

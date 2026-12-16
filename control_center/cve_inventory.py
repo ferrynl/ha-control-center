@@ -132,7 +132,7 @@ def matching_findings(scan, query="", severity="", apps=(), fix="", sort="severi
                 continue
             searchable = " ".join((slug, *(str(value) for value in item.values()))).casefold()
             if all(term in searchable for term in terms):
-                results.append({**item, "app": slug})
+                results.append({**item, "app": slug, "scanned_digest": row["digest"]})
     order = {"severity": lambda row: SEVERITIES.index(row["severity"]),
              "app": lambda row: row["app"], "advisory": lambda row: row["id"],
              "package": lambda row: row["package"].casefold()}
@@ -152,7 +152,7 @@ def search(scan, query="", severity="", app="", fix="", page=1, sort="severity",
     }
 
 
-EXPORT_FIELDS = ("app", "id", "severity", "package", "installed", "fixed", "title", "file", "line")
+EXPORT_FIELDS = ("app", "id", "severity", "package", "installed", "fixed", "title", "file", "line", "target", "package_id", "purl", "source", "layer", "package_files", "scanned_digest")
 
 
 def csv_cell(value):
@@ -167,9 +167,9 @@ def export_csv(scan, query="", severity="", apps=(), fix="", sort="severity"):
     results, _, _ = matching_findings(scan, query, severity, apps, fix, sort)
     output = io.StringIO(newline="")
     writer = csv.writer(output, delimiter=";")
-    writer.writerow(("App", "Advies-ID", "Ernst", "Pakket", "Geïnstalleerd", "Fixversie", "Titel", "Bestand", "Regel"))
+    writer.writerow(("App", "Advies-ID", "Ernst", "Pakket", "Geïnstalleerd", "Fixversie", "Titel", "Bestand", "Regel", "Scandoel", "Pakket-ID", "PURL", "Adviesbron", "Laag", "Pakketbestanden", "Gescande image-ID"))
     writer.writerows(tuple(csv_cell(re.sub(r"^[0-9a-f]{8}_", "", row["app"]) if field == "app"
-                                    else row.get(field, "")) for field in EXPORT_FIELDS)
+                                    else ", ".join(row.get(field, [])) if field == "package_files" else row.get(field, "")) for field in EXPORT_FIELDS)
                      for row in results)
     return output.getvalue().encode("utf-8-sig")
 

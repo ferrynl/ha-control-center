@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.0-beta.26](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.26)
+
+- Show the current scan phase, elapsed time and worker version, and explain when the connected worker supplies no phase telemetry. [#61](https://github.com/ferrynl/ha-control-center/issues/61)
+- Show image and package evidence alongside source files and lines. Replace the dense per-app chart with a severity-ranked list using Home Assistant app names. [#62](https://github.com/ferrynl/ha-control-center/issues/62)
+- Require certificate verification and TLS 1.2 or newer for NextDNS HTTPS and TLS probes. Track the existing bounded HAOS startup exception separately. [#63](https://github.com/ferrynl/ha-control-center/issues/63)
+
 ## [0.2.0-beta.25](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.25)
 
 - Het dashboard toont interactieve dag-, week-, maand- en jaarhistorie voor dataverkeer, plus metingen voor beveiliging, netwerk, prestaties, opslag, back-ups, collectoren en migratie.

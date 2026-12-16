@@ -53,7 +53,7 @@ def route(request):
         query = parse_qs(urlsplit(request.request.url).query)
         rows = [
             {"id": "CVE-2026-1234", "title": "TLS validation", "app": "example_app", "package": "openssl",
-             "installed": "1.0", "fixed": "1.1", "severity": "high", "file": "requirements.txt", "line": "12"},
+             "installed": "1.0", "fixed": "1.1", "severity": "high", "file": "requirements.txt", "line": "12", "target": "Python", "package_id": "openssl@1.0"},
             {"id": "GHSA-example", "title": "Package issue", "app": "other_app", "package": "other",
              "installed": "2.0", "fixed": "", "severity": "low"},
             {"id": "CVE-2026-3456", "title": "Third package", "app": "third_app", "package": "curl",
@@ -269,6 +269,8 @@ with sync_playwright() as p:
         security = page.locator("#module-security")
         security.get_by_role("columnheader", name="Bestand", exact=True).wait_for()
         security.get_by_role("cell", name="requirements.txt", exact=True).wait_for()
+        security.get_by_text("Bewijs bekijken", exact=True).first.click()
+        security.get_by_text("openssl@1.0", exact=True).wait_for()
         security.get_by_role("cell", name="12", exact=True).wait_for()
         security.get_by_role("button", name="Scan starten").click()
         security.get_by_text("Beveiligingsscan bezig…", exact=True).wait_for()

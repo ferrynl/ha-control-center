@@ -1,5 +1,9 @@
 # Home Control Center roadmap
 
+## Beta 26
+
+Verify scan phase telemetry and current-image evidence on the physical HAOS system in [#61](https://github.com/ferrynl/ha-control-center/issues/61), [#62](https://github.com/ferrynl/ha-control-center/issues/62) and [#54](https://github.com/ferrynl/ha-control-center/issues/54). Track the CodeQL TLS fix and disposition of the existing HAOS bootstrap alert in [#63](https://github.com/ferrynl/ha-control-center/issues/63).
+
 ## Beta 25
 
 The Dashboard reuses the full bandwidth time-series controls and summarizes the other modules. Security exposes package detection counts and exact package-to-lockfile line evidence when Trivy provides it. Verify the upgraded worker and HA Bandwidth history through ingress on HAOS in [#54](https://github.com/ferrynl/ha-control-center/issues/54) and [#8](https://github.com/ferrynl/ha-control-center/issues/8).

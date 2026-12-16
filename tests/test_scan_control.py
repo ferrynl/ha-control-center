@@ -27,7 +27,7 @@ class ScanControlTests(unittest.TestCase):
         self.assertEqual(jobs.response(b"status\n")["state"], "running")
         self.assertEqual(len(executor.jobs), 1)
         executor.jobs[0][0]()
-        self.assertEqual(jobs.response(b"status\n")["progress"], {"phase": "database", "images_total": 2, "visited": ["discovery", "database"]})
+        self.assertEqual(jobs.response(b"status\n")["progress"], {"phase": "database", "phase_started_at": 100, "images_total": 2, "visited": ["discovery", "database"]})
         executor.jobs[0][1].set_result({"state": "partial", "scanned": 2, "failed": 1})
         jobs.tick()
         result = jobs.response(b"status\n")
