@@ -3,12 +3,14 @@ import json
 import re
 import os
 import sqlite3
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from urllib.parse import parse_qs
 from threading import Event, Thread, Lock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from . import VERSION
 from .bandwidth import BandwidthMonitor
+from .bandwidth_report import KINDS, PERIODS, report as bandwidth_report
 from .imported_history import read_import
 from .modules import overview
 from .monitor_history import MonitorHistory, RETENTION_SECONDS
@@ -31,7 +33,7 @@ from .settings_migration import preview_settings
 from .settings_store import SettingsStore
 from .migration_inventory import inventory as migration_inventory, installed_sources, check_selection
 from .performance import PerformanceMonitor
-from .source_prepare import prepare_route
+from .source_prepare import prepare_route, source_ingress
 from .runtime_security import collect as runtime_security
 from .smart_snapshot import read_snapshot
 from .storage_history import StorageHistory
@@ -299,6 +301,29 @@ class Handler(BaseHTTPRequestHandler):
             kind = "application/json"
         elif path == "/api/network":
             body = self.encode_json({**self.network.snapshot,"preferences":preference_status(self.settings_store.read()["settings"])})
+            kind = "application/json"
+        elif path == "/api/bandwidth/source":
+            try:
+                source = source_ingress("bandwidth", "auto", "")
+            except ValueError:
+                source = None
+            body = self.encode_json(source)
+            kind = "application/json"
+        elif path == "/api/bandwidth/report":
+            try:
+                query = parse_qs(self.path.partition("?")[2], max_num_fields=4)
+                period = query.get("period", ["day"])[0]
+                view = query.get("kind", ["host"])[0]
+                source = query.get("source", [""])[0]
+                day = date.fromisoformat(query["date"][0])
+                if period not in PERIODS or view not in KINDS or len(source) > 250:
+                    raise ValueError
+                database = os.environ.get("CONTROL_CENTER_IMPORTED_HISTORY_PATH") or self.migration_store.path("bandwidth")
+                result = bandwidth_report(database, day, period, view, source)
+            except (KeyError, ValueError, OverflowError):
+                self.send_error(400, "Invalid bandwidth report selection")
+                return
+            body = self.encode_json(result)
             kind = "application/json"
         elif path == "/api/bandwidth":
             body = self.encode_json(self.bandwidth.snapshot)

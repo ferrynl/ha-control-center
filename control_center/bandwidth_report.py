@@ -1,0 +1,106 @@
+"""Read period reports from the active, validated HA Bandwidth import."""
+from contextlib import closing
+from datetime import date, timedelta
+from pathlib import Path
+import ipaddress
+import sqlite3
+from time import monotonic
+
+from .migrate_history import FORMAT_VERSION
+
+PERIODS = {"day": 13, "week": 10, "month": 10, "year": 7}
+KINDS = ("host", "app", "peer", "device", "compare")
+PROTOCOLS = {1: "ICMP", 6: "TCP", 17: "UDP", 58: "ICMPv6"}
+
+
+def bounds(day, period):
+    if period == "day":
+        return day, day + timedelta(days=1)
+    if period == "week":
+        start = day - timedelta(days=day.weekday())
+        return start, start + timedelta(days=7)
+    if period == "month":
+        start = day.replace(day=1)
+        return start, (start + timedelta(days=32)).replace(day=1)
+    return day.replace(month=1, day=1), date(day.year + 1, 1, 1)
+
+
+def address_scope(address):
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return "Onbekend"
+    return "Publiek IP" if ip.is_global and not ip.is_multicast else "Lokaal / speciaal IP"
+
+
+def report(path, day, period, kind, source=""):
+    start, stop = bounds(day, period)
+    result = {
+        "status": "unavailable", "start": start.isoformat(),
+        "end": (stop - timedelta(days=1)).isoformat(), "buckets": [], "rows": [],
+        "first": None, "last": None, "destinations": [], "destinations_status": "unavailable",
+    }
+    if not path:
+        return result
+    begin, end = start.isoformat(), stop.isoformat()
+    where = (begin, end, kind)
+    try:
+        uri = Path(path).absolute().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True, timeout=1)) as db:
+            db.execute("PRAGMA trusted_schema = OFF")
+            db.execute("PRAGMA query_only = ON")
+            deadline = monotonic() + 3
+            db.set_progress_handler(lambda: monotonic() >= deadline, 2000)
+            if db.execute("PRAGMA user_version").fetchone() != (FORMAT_VERSION,):
+                return result
+            db.row_factory = sqlite3.Row
+            result["first"] = db.execute("SELECT MIN(hour) FROM bandwidth_traffic").fetchone()[0]
+            result["last"] = db.execute("SELECT MAX(hour) FROM bandwidth_traffic").fetchone()[0]
+            if kind == "compare":
+                result["buckets"], result["router_buckets"], result["modem_buckets"] = [], [], []
+                series = {"host": "buckets", "openwrt": "router_buckets", "modem": "modem_buckets"}
+                for row in db.execute("""
+                    SELECT substr(hour, 1, ?) AS bucket, kind, SUM(rx) AS rx, SUM(tx) AS tx
+                    FROM bandwidth_traffic WHERE hour >= ? AND hour < ?
+                        AND kind IN ('host', 'openwrt', 'modem')
+                    GROUP BY bucket, kind ORDER BY bucket
+                """, (PERIODS[period], begin, end)):
+                    result[series[row["kind"]]].append({key: row[key] for key in ("bucket", "rx", "tx")})
+                result["status"] = "reported"
+                return result
+            result["rows"] = [dict(row) for row in db.execute("""
+                SELECT source, MAX(label) AS label, SUM(rx) AS rx, SUM(tx) AS tx
+                FROM bandwidth_traffic WHERE hour >= ? AND hour < ? AND kind = ?
+                GROUP BY source ORDER BY SUM(rx + tx) DESC, source LIMIT 100
+            """, where)]
+            result["buckets"] = [dict(row) for row in db.execute("""
+                SELECT substr(hour, 1, ?) AS bucket, SUM(rx) AS rx, SUM(tx) AS tx
+                FROM bandwidth_traffic WHERE hour >= ? AND hour < ? AND kind = ?
+                    AND (? = '' OR source = ?)
+                GROUP BY bucket ORDER BY bucket
+            """, (PERIODS[period], *where, source, source))]
+            result["status"] = "reported"
+            if kind != "host" and (kind != "app" or not source):
+                return result
+            if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='bandwidth_destinations' AND type='table'").fetchone():
+                return result
+            owner = "@host:" + source if kind == "host" else source
+            all_host = kind == "host" and not source
+            rows = db.execute("""
+                SELECT ip, protocol, port, domain, evidence, SUM(rx) AS rx, SUM(tx) AS tx
+                FROM bandwidth_destinations WHERE day >= ? AND day < ?
+                    AND (app = ? OR (? AND app GLOB '@host:*'))
+                GROUP BY ip, protocol, port, domain, evidence
+                ORDER BY SUM(rx + tx) DESC, ip, protocol, port, domain, evidence LIMIT 101
+            """, (begin, end, owner, all_host)).fetchall()
+            result["destinations"] = [
+                {**dict(row), "scope": address_scope(row["ip"]),
+                 "protocol": PROTOCOLS.get(row["protocol"], f"IP {row['protocol']}")}
+                for row in rows[:100]
+            ]
+            result["destinations_status"] = "reported"
+            result["destinations_limited"] = len(rows) > 100
+    except (OSError, sqlite3.Error):
+        # Destination queries may time out on large imports; keep available period totals.
+        return result
+    return result
