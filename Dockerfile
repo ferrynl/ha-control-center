@@ -1,6 +1,8 @@
-FROM python:3.13-alpine3.24 AS base
+FROM python:3.13-alpine AS base
 RUN apk upgrade --no-cache \
-    && apk add --no-cache 'sqlite-libs>=3.54.1-r1' \
+    && (apk add --no-cache 'sqlite-libs>=3.54.1-r1' \
+        || apk add --no-cache --repository '@sqlite-fix https://dl-cdn.alpinelinux.org/alpine/edge/main' \
+            'sqlite-libs@sqlite-fix>=3.54.1-r1') \
     && python -m pip uninstall --root-user-action=ignore -y pip \
     && rm -rf /usr/local/lib/python3.13/ensurepip
 WORKDIR /app
@@ -27,7 +29,7 @@ RUN trivy --version
 USER 10001:10001
 ENTRYPOINT ["python", "-m", "control_center.cve_worker"]
 
-FROM python:3.13-alpine3.24 AS zyxel-runtime
+FROM python:3.13-alpine AS zyxel-runtime
 RUN python -m pip install --no-cache-dir --target /zyxel-runtime \
     "nr7101 @ https://codeload.github.com/zulufoxtrot/nr7101/tar.gz/7a697e4ca08fa99089316305f3aba8547edd957f#sha256=0e3514fa013d35d4126760dd86c144364afad4a1d7f0bb3741d727c1cc67ab52" \
     "requests>=2.34.2,<3" "urllib3>=2.8.0,<3" "pycryptodome>=3.23,<4"

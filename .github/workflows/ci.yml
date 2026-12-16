@@ -34,7 +34,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: docker build --pull -t control-center:test .
+      - name: Build web image
+        run: |
+          if ! docker build --progress plain --pull -t control-center:test . > "$RUNNER_TEMP/web-build.log" 2>&1; then
+            cat "$RUNNER_TEMP/web-build.log"
+            summary="$(tail -16 "$RUNNER_TEMP/web-build.log" | cut -c1-180 | tr '\n' ' ' | sed 's/%/%25/g')"
+            printf '::error::Control Center image build failed: %s\n' "$summary"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/web-build.log"
       - run: bash tests/container_acceptance.sh control-center:test
       - run: bash tests/installation_migration_acceptance.sh control-center:test
       - run: docker tag control-center:test control-center:web
