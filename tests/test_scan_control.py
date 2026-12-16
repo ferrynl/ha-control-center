@@ -15,17 +15,19 @@ class ScanControlTests(unittest.TestCase):
             def __init__(self):
                 self.jobs = []
 
-            def submit(self, task):
+            def submit(self, task, *args):
                 future = Future()
-                self.jobs.append((task, future))
+                self.jobs.append((lambda: task(*args), future))
                 return future
 
         executor = Executor()
-        jobs = ScanJobs(executor, lambda: None, lambda: None, clock=lambda: 100)
+        jobs = ScanJobs(executor, lambda progress: progress("database", images_total=2), lambda: None, clock=lambda: 100)
         self.assertTrue(jobs.response(b"start\n")["accepted"])
         self.assertFalse(jobs.response(b"start\n")["accepted"])
         self.assertEqual(jobs.response(b"status\n")["state"], "running")
         self.assertEqual(len(executor.jobs), 1)
+        executor.jobs[0][0]()
+        self.assertEqual(jobs.response(b"status\n")["progress"], {"phase": "database", "images_total": 2, "visited": ["discovery", "database"]})
         executor.jobs[0][1].set_result({"state": "partial", "scanned": 2, "failed": 1})
         jobs.tick()
         result = jobs.response(b"status\n")

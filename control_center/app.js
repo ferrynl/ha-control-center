@@ -973,6 +973,82 @@ function securityScanControls(section,refreshFindings){
   status.setAttribute("role","status");
   toolbar.append(start,refresh);
   section.prepend(toolbar,status);
+  const progressPanel=element("div");
+  progressPanel.className="security-scan-progress";
+  progressPanel.hidden=true;
+  const phaseList=element("ol");
+  phaseList.setAttribute("aria-label","Scanfasen");
+  const phaseLabels={
+    discovery:"Apps en images ophalen",
+    database:"Kwetsbaarhedendatabase voorbereiden",
+    scan:"Images scannen",
+    inventory:"Draaiende images controleren",
+    publishing:"Resultaten verwerken",
+  };
+  const phases=Object.entries(phaseLabels).map(([key,label])=>{
+    const row=element("li",label);
+    phaseList.append(row);
+    return {key,label,row};
+  });
+  const imageProgress=element("progress");
+  imageProgress.setAttribute("aria-label","Voortgang images scannen");
+  const summary=element("p");
+  summary.className="scan-progress-summary";
+  const details=element("details");
+  const detailsLabel=element("summary","Verwerkte apps");
+  const detailBody=element("div");
+  details.append(detailsLabel,detailBody);
+  progressPanel.append(phaseList,imageProgress,summary,details);
+  status.after(progressPanel);
+
+  function renderProgress(data){
+    const progress=data.progress;
+    progressPanel.hidden=!progress?.phase;
+    if(progressPanel.hidden)return;
+    const visited=Array.isArray(progress.visited)?progress.visited:[progress.phase];
+    for(const {key,label,row} of phases){
+      const current=key===progress.phase;
+      const done=visited.includes(key);
+      const state=current&&data.state==="running"?"Bezig":current&&data.state==="failed"?"Mislukt":
+        done?"Klaar":data.state==="running"?"Wacht":"Overgeslagen";
+      row.dataset.state=state;
+      row.textContent=label+" · "+state;
+      if(current&&data.state==="running")row.setAttribute("aria-current","step");
+      else row.removeAttribute("aria-current");
+    }
+    const parts=[];
+    imageProgress.hidden=!(progress.images_total>0&&Number.isFinite(progress.images_done));
+    if(!imageProgress.hidden){
+      imageProgress.max=progress.images_total;
+      imageProgress.value=progress.images_done;
+      parts.push(progress.images_done+" / "+progress.images_total+" images verwerkt");
+    }
+    if(Number.isFinite(progress.apps_total)&&Number.isFinite(progress.apps_done)){
+      parts.push(progress.apps_done+" / "+progress.apps_total+" apps verwerkt");
+    }
+    if(progress.active_app&&data.state==="running"){
+      parts.push((progress.cached?"Scan hergebruiken voor ":"Nu scannen: ")+progress.active_app);
+    }
+    if(Number.isFinite(data.started_at)){
+      const until=Number.isFinite(data.finished_at)?data.finished_at:Date.now()/1000;
+      const elapsed=Math.max(0,Math.floor(until-data.started_at));
+      parts.push(Math.floor(elapsed/60)+" min "+elapsed%60+" s");
+    }
+    summary.textContent=parts.join(" · ");
+    const apps=Array.isArray(progress.apps)?progress.apps:[];
+    details.hidden=!apps.length;
+    detailsLabel.textContent="Verwerkte apps ("+apps.length+")";
+    detailBody.replaceChildren();
+    if(apps.length){
+      const table=makeTable(["App","Resultaat"]);
+      for(const row of apps){
+        const outcome=row.state==="completed"?(row.cached?"Scan hergebruikt":"Gescand"):
+          (row.cached?"Gedeelde scan mislukt":"Scan mislukt");
+        addRow(table.rows,[row.slug,outcome]);
+      }
+      detailBody.append(table.wrapper);
+    }
+  }
   let busy=false, timer, lastFinished;
   const states={
     idle:"De scanworker is klaar.",
@@ -995,6 +1071,7 @@ function securityScanControls(section,refreshFindings){
       lastFinished=data.finished_at;
     }
     status.textContent=label;
+    renderProgress(data);
   }
   async function check(){
     if(!section.isConnected||busy)return;
@@ -1013,6 +1090,7 @@ function securityScanControls(section,refreshFindings){
     if(busy)return;
     busy=true;start.disabled=true;clearTimeout(timer);
     status.textContent="Scan aanvragen…";
+    progressPanel.hidden=true;
     let data;
     try{
       const response=await fetch("api/security/scan",{
