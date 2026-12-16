@@ -24,8 +24,8 @@ new field. Actual HAOS worker deployment and permissions still require validatio
 
 Run the CVE and Docker workers separately on the Home Assistant Docker host.
 The native worker images use the tags
-`ghcr.io/ferrynl/ha-control-center-cve-worker-{arch}:0.2.0-beta.19` and
-`ghcr.io/ferrynl/ha-control-center-docker-worker-{arch}:0.2.0-beta.19`.
+`ghcr.io/ferrynl/ha-control-center-cve-worker-{arch}:0.2.0-beta.27` and
+`ghcr.io/ferrynl/ha-control-center-docker-worker-{arch}:0.2.0-beta.27`.
 Use `amd64` or `aarch64` for `{arch}`, or build the corresponding Dockerfile
 targets from the release commit.
 
@@ -43,13 +43,13 @@ permission is host-equivalent and belongs on the isolated workers only.
 Trivy needs vulnerability database access. A writable mount at
 `/tmp/trivy-cache` can preserve its cache across worker recreation.
 
-Run a new scan with the beta 19 CVE worker to populate searchable details.
+Run a new scan with the current CVE worker to populate searchable details.
 Older reports with totals remain visible in scan coverage. Scan execution,
 worker permissions and the resulting app coverage need verification on actual HAOS.
 
 ## Start scans from Security checks
 
-Use the beta 22 CVE worker with `--control --output /evidence/cve.json`.
+For beta 27 of Control Center, use the beta 27 CVE worker with `--control --output /evidence/cve.json`.
 Keep it running with the same Docker socket and evidence mount described above.
 For example, after provisioning the host evidence directory:
 
@@ -58,12 +58,30 @@ docker run -d --restart unless-stopped --name control-center-cve \
   --group-add "$(stat -c '%g' /var/run/docker.sock)" \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v "$EVIDENCE_DIR:/evidence" \
-  "ghcr.io/ferrynl/ha-control-center-cve-worker-$ARCH:0.2.0-beta.22" \
+  "ghcr.io/ferrynl/ha-control-center-cve-worker-$ARCH:0.2.0-beta.27" \
   --control --output /evidence/cve.json
 ```
 
 Use the same architecture and host evidence path as in the worker setup above.
-Use one CVE worker per evidence directory. In control mode it scans on startup
+Use one CVE worker per evidence directory. Updating the Home Assistant app does
+not replace a CVE worker launched separately with Docker. Check the image,
+arguments and mount of the running worker before updating:
+
+```bash
+docker inspect control-center-cve --format 'Image={{.Config.Image}} Args={{json .Args}}'
+docker inspect control-center-cve --format '{{range .Mounts}}{{println .Source "->" .Destination}}{{end}}'
+```
+
+If it uses an older tag, pull the matching beta 27 image before stopping the
+worker. Then keep the old container stopped under a backup name and recreate
+the worker with the command above, preserving its actual evidence path and any
+other configured mounts and runtime options. Restarting the old container or
+pulling an image alone does not change the image used by that container. Keep the
+evidence directory and Trivy cache in place.
+
+After the new container starts, look for the worker version and scan timeline in
+Security. If the running container already uses beta 27 with `--control`, check
+whether `CC_SCAN_SOCKET` points the app at a different worker socket. In control mode it scans on startup
 and every six hours, accepts manual scan requests, and maintains `docker.json`
 on the same mount. A separate Docker inventory worker is optional in this mode.
 
