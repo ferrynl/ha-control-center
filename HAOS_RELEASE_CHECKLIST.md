@@ -27,3 +27,17 @@ Publication is explicitly dispatched on main only after all four push workflows 
 
 ## Explicit owner approval (13 December 2026)
 CC-SEC-001 is approved for the exact HAOS wrapper only; see SECURITY_EXCEPTIONS.md. This supersedes the earlier pending policy decision. Full raw findings remain visible in SARIF, all other high/critical findings block publication, and actual native privilege-drop tests remain required. Real HAOS acceptance and catalog update remain pending.
+
+## Security and release quality
+
+The latest published beta is [beta 33](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.33). Its [image publication](https://github.com/ferrynl/ha-control-center/actions/runs/50144421339) passed on AMD64 and ARM64. The app catalog tested worker startup on [both native architectures](https://github.com/ferrynl/ha-apps/actions/runs/50144821549).
+
+| Ticket | Evidence available | Evidence still needed |
+| --- | --- | --- |
+| [#5](https://github.com/ferrynl/ha-control-center/issues/5) | Independent runtime, CVE and imported observation views. Imported history chart and bounded aggregate JSON are covered by automated acceptance. | Import an existing Security Center report through physical HAOS ingress, inspect its history and download diagnostics. |
+| [#54](https://github.com/ferrynl/ha-control-center/issues/54) | Physical HAOS showed 410 packages for the matched companion worker image. Beta 33 displays original scan dates and preserves matching evidence. | Scan Home Control Center Beta itself and record the coverage count, matching running image and evidence date. |
+| [#69](https://github.com/ferrynl/ha-control-center/issues/69) | Supervisor-managed worker ran on physical HAOS. The catalog verifies native bootstrap and restart under Docker. | Verify UI-only installation, update and restart under Supervisor, then confirm that the web app reads the shared evidence. |
+| [#74](https://github.com/ferrynl/ha-control-center/issues/74) | Physical HAOS ran selected targets. Automated tests cover cancellation and confirmed clearing. | Cancel an active selected scan and verify that prior evidence remains. With approval to clear the saved results, confirm clearing and verify an empty result. |
+| [#77](https://github.com/ferrynl/ha-control-center/issues/77) | Beta 31 fixed the worker home directory. Beta 33 distinguishes Docker image access failures and preserves fresh same-image evidence after a failed retry. | Retest Music Assistant and AdGuard Home using the beta 33 worker and record both outcomes. |
+| [#63](https://github.com/ferrynl/ha-control-center/issues/63) | NextDNS TLS hardening shipped in beta 26. The [root-bootstrap alert disposition](SECURITY_EXCEPTIONS.md#code-scanning-alert-3) documents accepted risk and retains raw scanner evidence. | Verify both alert states in GitHub Code Scanning. The available integration returns HTTP 403. |
+| [#16](https://github.com/ferrynl/ha-control-center/issues/16) | Main has strict PR checks and CodeQL enforcement. Dependabot update runs and the Security First workflow have succeeded. Engineering Quality includes a coverage floor. | Verify dependency graph, Dependabot alert and security-update settings, secret scanning and push protection in repository settings, and confirm the Security and Quality views. Alert APIs return HTTP 403. |

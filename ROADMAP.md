@@ -18,6 +18,8 @@ Validate the upgrade and retained history on physical Home Assistant OS first. T
 
 ### Security and release quality
 
+See the [acceptance record](HAOS_RELEASE_CHECKLIST.md#security-and-release-quality) for published evidence and remaining on-device or repository-owner checks.
+
 - [ ] [#5 [Integration] Security Center Pro and Core module](https://github.com/ferrynl/ha-control-center/issues/5)
 - [ ] [#54 Verify scan evidence and running-image coverage on HAOS](https://github.com/ferrynl/ha-control-center/issues/54)
 - [ ] [#69 Ship a Supervisor-managed CVE worker app](https://github.com/ferrynl/ha-control-center/issues/69)
