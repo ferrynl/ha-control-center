@@ -689,14 +689,14 @@ async function loadBackups(section) {
       ["Newest backup size",formatSize(backups[0].size_mb)]]);
     const filter=element("select");
     filter.setAttribute("aria-label","Filter backup type");
-    for(const [value,label] of [["","All backup types"],...Array.from(new Set(backups.map(row=>row.type)),type=>[type,type])]){
+    for(const [value,label] of [["","All backup types"],...Array.from(new Set(backups.map(row=>row.type)),type=>[type,type==="partial"?"Gedeeltelijke back-up":type])]){
       const option=element("option",label);option.value=value;filter.append(option);
     }
     const output=element("div");
     function render(){
       const selected=backups.filter(row=>!filter.value||row.type===filter.value);
       const table=makeTable(["Backup time","Type","Whole backup size"]);
-      for(const row of selected)addRow(table.rows,[new Date(row.date).toLocaleString(),row.type,formatSize(row.size_mb)]);
+      for(const row of selected)addRow(table.rows,[new Date(row.date).toLocaleString(),row.type==="partial"?"Gedeeltelijke back-up":row.type,formatSize(row.size_mb)]);
       output.replaceChildren(measurementChart("Backup size history",selected.slice().reverse()
         .map(row=>({label:row.date.slice(0,10),size:row.size_mb})),[{key:"size",label:"Whole backup"}],formatSize,"line",true),table.wrapper);
     }
