@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.0-beta.35](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.35)
+
+- Remove the imported security observations table and graph from Security.
+- Summarize the three web process checks in a compact section and expand it when a check reports a warning.
+- Remove the generic Security page status badge and use specific wording for limited coverage elsewhere.
+
 ## [0.2.0-beta.34](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.34)
 
 - Plot imported Security Center observations with matched build evidence and provide an aggregate security diagnostics JSON export. [#5](https://github.com/ferrynl/ha-control-center/issues/5)

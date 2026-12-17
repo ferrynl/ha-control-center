@@ -2,7 +2,7 @@
 
 function statusText(value){
   if(typeof value!=="string"||!value)return "Niet beschikbaar";
-  return value.replace(/\bpartial\b/gi,"Onvolledig").replaceAll("_"," ");
+  return value.replace(/\bpartial\b/gi,"Beperkte dekking").replaceAll("_"," ");
 }
 
 function element(tag, label) {
@@ -981,7 +981,7 @@ function vulnerabilitySearch(section, appName) {
     const table=makeTable(["App","Bewijs","Pakketten","Bevindingen","Details"]);
     const identityLabels={identity_unavailable:"Draaiende image-ID onbekend",identity_mismatch:"Andere image gescand. Start een nieuwe scan.",unscanned:"Nog geen scan",not_running:"App staat stil"};
     for(const row of data.coverage){
-      const label=identityLabels[row.identity]||(row.counts?"Scan gekoppeld":"Scan mislukt of onvolledig");
+      const label=identityLabels[row.identity]||(row.counts?"Scan gekoppeld":"Geen bruikbaar scanbewijs");
       const total=row.counts?Object.values(row.counts).reduce((sum,value)=>sum+value,0):null;
       const evidence=element("span",label);
       if(row.identity==="identity_mismatch"&&row.scanned_digest&&row.running_digest){
@@ -1463,7 +1463,7 @@ async function loadCveCoverage(panel, appName, selectApp) {
     const cves=await getJSON("api/security/cves");
     if(!panel.isConnected)return;
     const scan=makeTable(["App","Scanstatus","Draaiende image","Laatste scanbewijs","Gedetecteerde pakketten","Kritiek","Hoog","Middel","Laag","Onbekend"]);
-    const statusLabels={findings:"Bekende CVE’s gemeld",no_findings_reported:"Geen bekende CVE’s gemeld",unscanned:"Nog geen scan",unknown:"Onvolledig"};
+    const statusLabels={findings:"Bekende CVE’s gemeld",no_findings_reported:"Geen bekende CVE’s gemeld",unscanned:"Nog geen scan",unknown:"Beperkte dekking"};
     for(const row of cves.apps){
       const unverifiedZero=row.status==="no_findings_reported"&&!row.packages;
       const label=row.reason?(scanFailureLabels[row.reason]||"Scan mislukt"):unverifiedZero?
@@ -1522,35 +1522,29 @@ async function loadSecurity(section) {
   const actions=element("div");
   actions.className="network-controls module-toolbar";
   actions.append(exportLink);
-  const runtime=element("div");
-  section.append(actions,runtime,coverage);
+  const runtime=element("details");
+  runtime.className="connection-settings";
+  runtime.append(element("summary","Procesbeveiliging"));
+  section.append(actions,coverage,runtime);
   loadCveCoverage(coverage,appName,findings.select);
   getJSON("api/security").then(data=>{
-    runtime.append(element("p",data.scope));
-    const table=makeTable(["Check","Result"]);
-    for(const row of data.checks) addRow(table.rows,[row.key.replaceAll("_"," "),statusText(row.status)]);
-    runtime.append(table.wrapper);
-  }).catch(()=>runtime.append(element("p","Runtime security checks unavailable.")));
-
-  try {
-    const imported=await getJSON("api/imported-history");
-    const observations=imported.security_observations||[];
-    if(!section.isConnected||!observations.length)return;
-    const table=makeTable(["Observed at","Source version","CVE evidence","Findings","Fixable"]);
-    for(const row of observations){
-      addRow(table.rows,[new Date(row.sampled_at*1000).toLocaleString(),row.build.version??"—",statusText(row.cve.status),String(row.cve.total??"—"),String(row.cve.fixable??"—")]);
+    const checks=new Map(data.checks.map(row=>[row.key,row.status]));
+    const labels=[
+      ["non_root","Draait zonder rootrechten"],
+      ["effective_capabilities","Geen actieve Linux-capabilities"],
+      ["no_new_privileges","Kan geen extra rechten verkrijgen"],
+    ];
+    const outcomes={ok:"In orde",warning:"Aandacht nodig",unknown:"Niet gemeten"};
+    const summary=runtime.querySelector("summary");
+    if(labels.every(([key])=>checks.get(key)==="ok"))summary.textContent="Procesbeveiliging · 3 controles in orde";
+    else if(labels.some(([key])=>checks.get(key)==="warning")){
+      summary.textContent="Procesbeveiliging · aandacht nodig";
+      runtime.open=true;
     }
-    const history=observations.slice().sort((left,right)=>left.sampled_at-right.sampled_at).map(row=>({
-      label:new Date(row.sampled_at*1000).toLocaleString("nl-NL"),
-      findings:row.cve.status==="matched_build"?row.cve.total:null,
-      fixable:row.cve.status==="matched_build"?row.cve.fixable:null,
-    }));
-    section.append(element("h3","Imported Security Center observations"),
-      measurementChart("Geïmporteerde beveiligingshistorie",history,[{key:"findings",label:"Bevindingen"},{key:"fixable",label:"Met fix"}],
-        value=>trafficNumber.format(value),"line",true),table.wrapper);
-  } catch {
-    if(section.isConnected)section.append(element("p","Imported security observations unavailable."));
-  }
+    const list=element("ul");
+    for(const [key,label] of labels)list.append(element("li",label+" · "+(outcomes[checks.get(key)]||"Niet gemeten")));
+    runtime.append(list);
+  }).catch(()=>{runtime.querySelector("summary").textContent="Procesbeveiliging · niet beschikbaar";});
 }
 
 async function loadMigration(section) {
@@ -2149,7 +2143,7 @@ async function loadIncidents(section){
     section.append(element("p",data.history?.status==="reported"?"No observed changes yet.":"Saved status history is unavailable."));
     return;
   }
-  const history=makeTable(["Source","New status","Observed at"]);
+  const history=makeTable(["Source","New status","Time"]);
   for(const row of data.history.samples)addRow(history.rows,[row.source,statusText(row.status),new Date(row.checked_at).toLocaleString()]);
   section.append(history.wrapper);
 }
@@ -2289,7 +2283,7 @@ function dashboardOverview(target) {
     const total=measured.reduce((sum,app)=>sum+app.reported_bytes,0);
     headline(blocks.storage,measured.length?formatBytes(total):"—",measured.length+" van "+data.apps.length+" apps met opslagmetingen");
     if(measured.some(app=>app.coverage==="partial")||measured.length<data.apps.length)
-      blocks.storage.append(element("p","De totale opslagmeting is onvolledig."));
+      blocks.storage.append(element("p","Niet alle opslagbronnen leveren metingen."));
     if(Number.isFinite(smart?.device_count)){
       blocks.storage.append(element("p","SMART · "+whole.format(smart.device_count)+" schijven gevonden"+
         (smart.failed_devices?" · "+whole.format(smart.failed_devices)+" zonder meetwaarden":"")));
@@ -2346,7 +2340,7 @@ function renderPage(force=false){
     target.append(grid);
   }else{
     const section=element("section");section.id="module-"+selected.key;
-    if(selected.status)section.append(status(selected));
+    if(selected.status&&next!=="security")section.append(status(selected));
     const links=moduleLinks[next];
     if(links){
       const toolbar=element("div");

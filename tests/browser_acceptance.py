@@ -216,7 +216,7 @@ with sync_playwright() as p:
         storage.get_by_text("The collector could not access a disk or its snapshot.").wait_for()
         storage.get_by_role("img", name="Daily reported storage", exact=False).wait_for()
         storage.get_by_role("img", name="App storage comparison").wait_for()
-        assert storage.get_by_role("cell", name="Onvolledig", exact=True).is_visible()
+        assert storage.get_by_role("cell", name="Beperkte dekking", exact=True).is_visible()
         storage.get_by_role("button", name="Grafiek vergroten").first.click()
         page.get_by_role("dialog").wait_for()
         page.get_by_role("button", name="Close", exact=True).click()
@@ -292,9 +292,11 @@ with sync_playwright() as p:
         modem.get_by_text("Opgeslagen. Nieuwe meting binnen één minuut.").wait_for()
         navigate("security")
         page.get_by_role("heading", name="Central CVE inventory").wait_for()
-        page.get_by_text("Runtime security checks unavailable.").wait_for()
+        page.get_by_text("Procesbeveiliging · niet beschikbaar", exact=True).wait_for()
         security = page.locator("#module-security")
-        security.get_by_role("img", name="Geïmporteerde beveiligingshistorie").wait_for()
+        assert security.get_by_role("heading", name="Imported Security Center observations").count() == 0
+        assert security.get_by_role("columnheader", name="Observed at").count() == 0
+        assert security.get_by_text("Onvolledig", exact=False).count() == 0
         assert security.get_by_role("link", name="Beveiligingsdiagnostiek downloaden").get_attribute("href") == "api/security/diagnostics.json"
         security.get_by_role("columnheader", name="Detectiebestand", exact=True).wait_for()
         security.get_by_role("cell", name="requirements.txt", exact=True).wait_for()

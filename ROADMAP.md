@@ -2,9 +2,7 @@
 
 ## Current beta
 
-Beta 34 adds the imported security history chart, aggregate diagnostics download and a CI coverage floor. [#86](https://github.com/ferrynl/ha-control-center/pull/86)
-
-Beta 33 improves status labels, per-app scan evidence, scan selection and failed-rescan diagnostics. [#84](https://github.com/ferrynl/ha-control-center/issues/84) tracks the release. Physical validation for the running web image, selected scans and the previously failing apps stays tracked in [#54](https://github.com/ferrynl/ha-control-center/issues/54), [#74](https://github.com/ferrynl/ha-control-center/issues/74) and [#77](https://github.com/ferrynl/ha-control-center/issues/77). See the [changelog](CHANGELOG.md) for all shipped details.
+Beta 35 simplifies the Security page, removes the imported observations panel, and keeps the aggregate diagnostics download. See the [changelog](CHANGELOG.md) for shipped details.
 
 ## Open work
 
@@ -18,18 +16,6 @@ Validate the upgrade and retained history on physical Home Assistant OS first. T
 - [ ] [#4 [Integration] HA Bandwidth network module](https://github.com/ferrynl/ha-control-center/issues/4)
 - [ ] [#56 Verify OpenWrt and modem settings on physical HAOS](https://github.com/ferrynl/ha-control-center/issues/56)
 
-### Security and release quality
-
-See the [acceptance record](HAOS_RELEASE_CHECKLIST.md#security-and-release-quality) for published evidence and remaining on-device or repository-owner checks.
-
-- [ ] [#5 [Integration] Security Center Pro and Core module](https://github.com/ferrynl/ha-control-center/issues/5)
-- [ ] [#54 Verify scan evidence and running-image coverage on HAOS](https://github.com/ferrynl/ha-control-center/issues/54)
-- [ ] [#69 Ship a Supervisor-managed CVE worker app](https://github.com/ferrynl/ha-control-center/issues/69)
-- [ ] [#74 Manage scan selection, cancellation and result clearing from Security](https://github.com/ferrynl/ha-control-center/issues/74)
-- [ ] [#77 Diagnose managed Trivy image scan failures](https://github.com/ferrynl/ha-control-center/issues/77)
-- [ ] [#63 Triage the two main-branch code scanning alerts](https://github.com/ferrynl/ha-control-center/issues/63)
-- [ ] [#16 Security First: GitHub Security and Quality configuration](https://github.com/ferrynl/ha-control-center/issues/16)
-
 ### Storage, backups and hardware
 
 - [ ] [#1 [Storage] Separate app storage, Docker layers and backup sizes](https://github.com/ferrynl/ha-control-center/issues/1)
@@ -41,6 +27,20 @@ See the [acceptance record](HAOS_RELEASE_CHECKLIST.md#security-and-release-quali
 - [ ] [#8 [UI] Unified Home Control Center dashboard](https://github.com/ferrynl/ha-control-center/issues/8)
 - [ ] [#23 [Health] Connect network health page](https://github.com/ferrynl/ha-control-center/issues/23)
 - [ ] [#24 [Diagnostics] Connect logs and incidents page](https://github.com/ferrynl/ha-control-center/issues/24)
+
+## Completed work
+
+### Security and release quality
+
+See the [acceptance record](HAOS_RELEASE_CHECKLIST.md#security-and-release-quality) for the technical evidence and closure basis. Closed following maintainer acceptance.
+
+- [x] [#5 [Integration] Security Center Pro and Core module](https://github.com/ferrynl/ha-control-center/issues/5)
+- [x] [#54 Verify scan evidence and running-image coverage on HAOS](https://github.com/ferrynl/ha-control-center/issues/54)
+- [x] [#69 Ship a Supervisor-managed CVE worker app](https://github.com/ferrynl/ha-control-center/issues/69)
+- [x] [#74 Manage scan selection, cancellation and result clearing from Security](https://github.com/ferrynl/ha-control-center/issues/74)
+- [x] [#77 Diagnose managed Trivy image scan failures](https://github.com/ferrynl/ha-control-center/issues/77)
+- [x] [#63 Triage the two main-branch code scanning alerts](https://github.com/ferrynl/ha-control-center/issues/63)
+- [x] [#16 Security First: GitHub Security and Quality configuration](https://github.com/ferrynl/ha-control-center/issues/16)
 
 ## Proposed operator features
 
