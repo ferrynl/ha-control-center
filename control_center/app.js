@@ -1208,7 +1208,7 @@ function securityScanControls(section,refreshFindings,appName){
     const available=Boolean(progress?.phase);
     phaseList.hidden=!available;
     const worker=data.worker_version?" · CVE-worker "+data.worker_version:"";
-    operation.textContent=available?(running?"Nu bezig · "+(phaseLabels[progress.phase]||progress.phase):"Laatste fase · "+(phaseLabels[progress.phase]||progress.phase))+worker:
+    operation.textContent=data.state==="cleared"?"":available?(running?"Nu bezig · "+(phaseLabels[progress.phase]||progress.phase):"Laatste fase · "+(phaseLabels[progress.phase]||progress.phase))+worker:
       "De verbonden CVE-worker meldt geen scanfasen. Controleer of de worker is bijgewerkt en met --control draait."+worker;
     if(!available){
       imageProgress.hidden=true;

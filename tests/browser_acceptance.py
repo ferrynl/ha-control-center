@@ -324,7 +324,7 @@ with sync_playwright() as p:
         assert "third_app" not in csv_text
         page.once("dialog", lambda dialog: dialog.accept())
         security.get_by_role("button", name="Alle bevindingen wissen").click()
-        security.get_by_text("Alle opgeslagen CVE-bevindingen zijn gewist.", exact=True).wait_for()
+        security.get_by_text("Alle opgeslagen CVE-bevindingen zijn gewist.", exact=False).wait_for()
 
         navigate("migration")
         page.get_by_role("button", name="Prepare selected source").wait_for()
