@@ -219,3 +219,13 @@ main{padding:24px clamp(16px,3vw,40px);min-width:0;width:100%}.page-header{displ
   background: var(--surface);
 }
 #module-network-settings .network-panel { margin-top: 16px; }
+.network-measurements {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 410px), 1fr));
+  gap: 16px;
+}
+.network-panel .measurement-chart { margin: 14px 0; }
+.network-panel .measurement-chart svg { max-height: 235px; }
+.network-controls a { color: var(--text); text-decoration: none; }
+.network-controls a:hover,
+.network-controls a:focus-visible { border-color: var(--accent); }

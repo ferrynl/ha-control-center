@@ -1961,11 +1961,14 @@ async function loadNetwork(section){
   const summary=element("div");
   summary.className="network-summary";
   section.append(summary);
-  const traffic=networkPanel(section,"WAN-verkeer");
+  const measurements=element("div");
+  measurements.className="network-measurements";
+  section.append(measurements);
+  const traffic=networkPanel(measurements,"WAN-verkeer");
+  const diagnostics=networkPanel(measurements,"DNS-metingen");
   const devices=networkPanel(section,"Waargenomen apparaten");
   devices.append(element("p","Apparaten met gemeten verkeer op de gekozen datum."));
   loadNetworkDevices(devices);
-  const diagnostics=networkPanel(section,"DNS-metingen");
   const loading=element("p","Netwerkmetingen laden…");
   loading.setAttribute("role","status");
   summary.append(loading);
@@ -2067,7 +2070,7 @@ async function loadIncidents(section){
 }
 
 const icons = {dashboard:"▦",network:"◎","network-settings":"⚙",bandwidth:"⇅",security:"◇",performance:"↗",storage:"▤",backups:"◫",health:"♡",incidents:"≡",migration:"⚙"};
-const networkSettingsPage={key:"network-settings",label:"Instellingen · Netwerk"};
+const networkSettingsPage={key:"network-settings",label:"Netwerkinstellingen"};
 const loaders = {health:loadHealth,incidents:loadIncidents,network:loadNetwork,"network-settings":loadNetworkSettings,migration:loadMigration,performance:loadPerformance,security:loadSecurity,bandwidth:loadBandwidth,backups:loadBackups,storage:section=>{loadStorage(section);loadSmart(section);}};
 let inventory = [], active = "", routeGeneration = 0;
 const sidebar = document.getElementById("sidebar");
