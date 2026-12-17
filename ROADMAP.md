@@ -1,5 +1,9 @@
 # Home Control Center roadmap
 
+## Network & devices
+
+The network overview and dedicated settings page are tracked in [#79](https://github.com/ferrynl/ha-control-center/issues/79). Verify live device traffic and historical continuity in [#4](https://github.com/ferrynl/ha-control-center/issues/4) and modem and router configuration on physical HAOS in [#56](https://github.com/ferrynl/ha-control-center/issues/56).
+
 ## Managed CVE worker beta 31
 
 The app-store worker fix gives Trivy a writable home after privilege drop. A physical HAOS scan showed a matched worker image, 410 detected packages and zero known CVEs reported. Retest the original failed apps and verify failed-scan diagnostics and evidence retention in [#77](https://github.com/ferrynl/ha-control-center/issues/77). Verify the Control Center web image separately in [#54](https://github.com/ferrynl/ha-control-center/issues/54).
