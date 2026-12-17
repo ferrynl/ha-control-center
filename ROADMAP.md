@@ -1,5 +1,11 @@
 # Home Control Center roadmap
 
+## Managed CVE worker beta 31
+
+The app-store worker fix gives Trivy a writable home after privilege drop. A physical HAOS scan showed a matched worker image, 410 detected packages and zero known CVEs reported. Retest the original failed apps and verify failed-scan diagnostics and evidence retention in [#77](https://github.com/ferrynl/ha-control-center/issues/77). Verify the Control Center web image separately in [#54](https://github.com/ferrynl/ha-control-center/issues/54).
+
+Supervisor updates and restart remain tracked in [#69](https://github.com/ferrynl/ha-control-center/issues/69). The selected-app run was observed on physical HAOS. Cancellation and confirmed clearing still need on-device verification in [#74](https://github.com/ferrynl/ha-control-center/issues/74).
+
 ## Beta 30
 
 Verify selected app scans, cancellation, snapshot clearing and managed worker setup on physical HAOS in [#74](https://github.com/ferrynl/ha-control-center/issues/74).
