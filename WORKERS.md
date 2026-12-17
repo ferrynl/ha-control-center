@@ -47,6 +47,18 @@ Run a new scan with the beta 19 CVE worker to populate searchable details.
 Older reports with totals remain visible in scan coverage. Scan execution,
 worker permissions and the resulting app coverage need verification on actual HAOS.
 
+## Install from the Home Assistant app store
+
+The [Control Center CVE Worker](https://github.com/ferrynl/ha-apps/tree/main/control_center_cve_worker)
+is a separate Supervisor-managed app. Install it from the same app store
+repository as Home Control Center Beta. Turn off Protection mode for the worker
+to grant Docker API access, then start it. Use Supervisor's Auto update option
+to receive and restart on new worker releases. The worker provisions the shared
+evidence directory and connects to Control Center automatically.
+
+Before migrating an existing manual installation, stop the old worker and leave
+its evidence directory in place. Supervisor can only stop containers it manages.
+
 ## Start scans from Security checks
 
 Use the beta 22 CVE worker with `--control --output /evidence/cve.json`.
