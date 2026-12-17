@@ -11,6 +11,7 @@ from .storage_inventory import valid_slug
 
 MAX_SNAPSHOT_BYTES = 16 * 1024 * 1024
 PAGE_SIZE = 50
+SCAN_FAILURES = {"timeout", "scanner_error", "report_unavailable", "invalid_report", "docker_image_unavailable"}
 SCOPE = "Only scans that match the running app image are shown."
 
 
@@ -31,7 +32,7 @@ def normalize(data, now, details=False):
         if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
             continue
         counts = app.get("counts")
-        row = {"slug": app["slug"], "digest": digest, "status": "unknown", "counts": None}
+        row = {"slug": app["slug"], "digest": digest, "status": "unknown", "counts": None, "sampled_at": app_stamp}
         if (app.get("status") == "completed" and isinstance(counts, dict)
                 and all(type(counts.get(k)) is int and 0 <= counts[k] <= 1000000 for k in SEVERITIES)):
             row["counts"] = {key: counts[key] for key in SEVERITIES}
@@ -55,8 +56,9 @@ def normalize(data, now, details=False):
                         pass
                 elif not any(row["counts"].values()):
                     row["findings"] = []
-        if app.get("reason") in ("timeout", "scanner_error", "report_unavailable", "invalid_report"):
-            row["reason"] = app["reason"]
+        for key in ("reason", "last_failure"):
+            if isinstance(app.get(key), str) and app[key] in SCAN_FAILURES:
+                row[key] = app[key]
         packages = app.get("packages")
         if type(packages) is int and 0 <= packages <= 1000000:
             row["packages"] = packages

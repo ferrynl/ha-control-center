@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0-beta.33](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.33)
+
+- Replace raw incomplete-coverage labels in dashboard cards, collector tables and other module views with readable text.
+- Show the original evidence timestamp per app alongside running-image coverage. [#54](https://github.com/ferrynl/ha-control-center/issues/54)
+- Select all eligible apps or clear the scan selection directly from the managed scan picker. [#74](https://github.com/ferrynl/ha-control-center/issues/74)
+- Diagnose local Docker image access failures separately and retain fresh evidence for the same image when a rescan fails. [#77](https://github.com/ferrynl/ha-control-center/issues/77)
+
 ## [0.2.0-beta.32](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.32)
 
 - Rework Network & devices with collector status, WAN period totals, interactive DNS charts and a searchable daily device traffic table backed by HA Bandwidth.
