@@ -1,5 +1,14 @@
 # Release evidence
 
+## 0.2.0-beta.28
+
+- Tested source revision `d9b8543ee3545b948f55eb9e81d7da42489a621a`. Foundation, Security First, CodeQL and Engineering Quality succeeded on that commit.
+- Native web, CVE worker and Docker worker images were published and their architecture and source revision verified. [Publication workflow](https://github.com/ferrynl/ha-control-center/actions/runs/49990755267)
+- AMD64 web image digest `sha256:4835ebb01dd46a1800bf4e9e3f35bc97eb4ab2cee1c4cd163ec9a0c5dfc20b71`.
+- ARM64 web image digest `sha256:32f288f33d040a2aa4f10a759c533202973f12fcaa74141d02706cd4877d5d9c`.
+- The [experimental catalogue](https://github.com/ferrynl/ha-apps/pull/139) and [prerelease](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.28) use the verified images.
+- Physical HAOS managed worker acceptance remains in #69.
+
 ## 0.2.0-beta.27
 
 - Tested source revision `8a05cfddd6c24e80d4ad62b1da11131b5299e9a6`. Foundation, Security First, CodeQL and Engineering Quality succeeded on that commit.
