@@ -1,73 +1,60 @@
 # Home Control Center roadmap
 
-## Network & devices
+## Current beta
 
-The network overview and dedicated settings page are tracked in [#79](https://github.com/ferrynl/ha-control-center/issues/79). Verify live device traffic and historical continuity in [#4](https://github.com/ferrynl/ha-control-center/issues/4) and modem and router configuration on physical HAOS in [#56](https://github.com/ferrynl/ha-control-center/issues/56).
+Beta 32 brings the Network & devices redesign to the Home Assistant beta channel, adds dedicated network settings and makes the other modules easier to navigate and inspect. The release work is tracked in [#81](https://github.com/ferrynl/ha-control-center/issues/81). See the [changelog](CHANGELOG.md) for shipped details.
 
-## Managed CVE worker beta 31
+## Open work
 
-The app-store worker fix gives Trivy a writable home after privilege drop. A physical HAOS scan showed a matched worker image, 410 detected packages and zero known CVEs reported. Retest the original failed apps and verify failed-scan diagnostics and evidence retention in [#77](https://github.com/ferrynl/ha-control-center/issues/77). Verify the Control Center web image separately in [#54](https://github.com/ferrynl/ha-control-center/issues/54).
+Validate the upgrade and retained history on physical Home Assistant OS first. Then complete hardware and collector acceptance before expanding the stable release scope.
 
-Supervisor updates and restart remain tracked in [#69](https://github.com/ferrynl/ha-control-center/issues/69). The selected-app run was observed on physical HAOS. Cancellation and confirmed clearing still need on-device verification in [#74](https://github.com/ferrynl/ha-control-center/issues/74).
+### Physical HAOS and migration
 
-## Beta 30
+- [ ] [#36 [Phase 5] Post-migration HAOS acceptance and history continuity](https://github.com/ferrynl/ha-control-center/issues/36)
+- [ ] [#6 [Migration] Preserve both applications' history and settings](https://github.com/ferrynl/ha-control-center/issues/6)
+- [ ] [#26 Large HA Bandwidth database migration without loss](https://github.com/ferrynl/ha-control-center/issues/26)
+- [ ] [#4 [Integration] HA Bandwidth network module](https://github.com/ferrynl/ha-control-center/issues/4)
+- [ ] [#56 Verify OpenWrt and modem settings on physical HAOS](https://github.com/ferrynl/ha-control-center/issues/56)
 
-Verify selected app scans, cancellation, snapshot clearing and managed worker setup on physical HAOS in [#74](https://github.com/ferrynl/ha-control-center/issues/74).
+### Security and release quality
 
-## Beta 28
+- [ ] [#5 [Integration] Security Center Pro and Core module](https://github.com/ferrynl/ha-control-center/issues/5)
+- [ ] [#54 Verify scan evidence and running-image coverage on HAOS](https://github.com/ferrynl/ha-control-center/issues/54)
+- [ ] [#69 Ship a Supervisor-managed CVE worker app](https://github.com/ferrynl/ha-control-center/issues/69)
+- [ ] [#74 Manage scan selection, cancellation and result clearing from Security](https://github.com/ferrynl/ha-control-center/issues/74)
+- [ ] [#77 Diagnose managed Trivy image scan failures](https://github.com/ferrynl/ha-control-center/issues/77)
+- [ ] [#63 Triage the two main-branch code scanning alerts](https://github.com/ferrynl/ha-control-center/issues/63)
+- [ ] [#16 Security First: GitHub Security and Quality configuration](https://github.com/ferrynl/ha-control-center/issues/16)
 
-Verify fresh UI installation, shared scan evidence, Auto update and restart of the Supervisor-managed companion app on physical HAOS in [#69](https://github.com/ferrynl/ha-control-center/issues/69). Clarify package and detection-location evidence in [#70](https://github.com/ferrynl/ha-control-center/issues/70).
+### Storage, backups and hardware
 
-## Beta 27
+- [ ] [#1 [Storage] Separate app storage, Docker layers and backup sizes](https://github.com/ferrynl/ha-control-center/issues/1)
+- [ ] [#2 [Hardware] SMART collector diagnostics and real disk access](https://github.com/ferrynl/ha-control-center/issues/2)
+- [ ] [#3 [Storage] Per-app history and database growth](https://github.com/ferrynl/ha-control-center/issues/3)
 
-Use the scan timeline and snapshot check to confirm on-device progress, the failed app and Control Center package coverage. Track physical HAOS verification in [#61](https://github.com/ferrynl/ha-control-center/issues/61) and [#54](https://github.com/ferrynl/ha-control-center/issues/54).
+### Dashboards and operational diagnostics
 
-## Beta 26
+- [ ] [#8 [UI] Unified Home Control Center dashboard](https://github.com/ferrynl/ha-control-center/issues/8)
+- [ ] [#23 [Health] Connect network health page](https://github.com/ferrynl/ha-control-center/issues/23)
+- [ ] [#24 [Diagnostics] Connect logs and incidents page](https://github.com/ferrynl/ha-control-center/issues/24)
 
-Verify scan phase telemetry and current-image evidence on the physical HAOS system in [#61](https://github.com/ferrynl/ha-control-center/issues/61), [#62](https://github.com/ferrynl/ha-control-center/issues/62) and [#54](https://github.com/ferrynl/ha-control-center/issues/54). Track the CodeQL TLS fix and disposition of the existing HAOS bootstrap alert in [#63](https://github.com/ferrynl/ha-control-center/issues/63).
+## Proposed operator features
 
-## Beta 25
+These proposals are tracked in [#82](https://github.com/ferrynl/ha-control-center/issues/82).
 
-The Dashboard reuses the full bandwidth time-series controls and summarizes the other modules. Security exposes package detection counts and exact package-to-lockfile line evidence when Trivy provides it. Verify the upgraded worker and HA Bandwidth history through ingress on HAOS in [#54](https://github.com/ferrynl/ha-control-center/issues/54) and [#8](https://github.com/ferrynl/ha-control-center/issues/8).
-
-## Beta 24
-
-The dashboard displays Security, Network and Bandwidth summaries with interactive graphs and the updated sidebar. Scan coverage explains image mismatches and missing runtime identity. Network settings support OpenWrt, direct Zyxel over trusted HTTPS and Home Assistant WAN sensors. Confirm current-image coverage and the LAN collectors on the physical HAOS installation in [#5](https://github.com/ferrynl/ha-control-center/issues/5) and [#56](https://github.com/ferrynl/ha-control-center/issues/56).
-
-## Beta 19
-
-Security provides individual, searchable findings with severity, versions, fix information and scan coverage. Results require current scan evidence and matching running image identity. Validate the worker deployment and live snapshot coverage on actual HAOS in [#5](https://github.com/ferrynl/ha-control-center/issues/5).
-
-## Beta 18
-
-Bandwidth adds direct app drill-down and IP-info from the imported cache or existing HA Bandwidth ingress. Browser fixtures cover all dashboard pages, including independent network and security source failures. Real HAOS collector and ingress acceptance remains open.
-
-## Beta 17
-
-Traffic & bandwidth supports date-based exploration, source drill-down, WAN comparison, CSV export and sortable destinations. It reads the installed HA Bandwidth app through Home Assistant ingress or the active migration snapshot. Live ingress, source and destination coverage, and pre-cutover history continuity still need verification on actual HAOS in [#4](https://github.com/ferrynl/ha-control-center/issues/4) and [#36](https://github.com/ferrynl/ha-control-center/issues/36).
-
-## Beta 16
-
-Beta 16 adds local restart-persistent performance and collector history, running-image CVE correlation, digest-bound uploaded imports and storage sorting. Browser upload progress and cancellation of the preview wait are available. Worker installation on HAOS, stopping in-flight server-side imports, direct ICMP, app and router logs, and live migration acceptance remain open.
-
-## Shipped in the experimental channel
-
-- The combined ingress dashboard covers traffic, network health, storage, backups, performance and local security. Beta 15 adds collector diagnostics and the imported Security Center observations.
-- Migration previews show supported table counts and exclusions. Beta 15 refreshes migration availability and clears reviewed settings on source changes.
-- Native AMD64 and ARM64 images and the experimental HA Apps listing are published and verified. See the [release notes](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.15) and [release evidence](RELEASE_EVIDENCE.md).
-
-## Remaining work
-
-| Area | Exit criteria |
+| Feature | What it would let you do |
 | --- | --- |
-| HAOS migration and cutover ([#36](https://github.com/ferrynl/ha-control-center/issues/36), [#6](https://github.com/ferrynl/ha-control-center/issues/6)) | Confirm saved and active settings, imported and live history across restart, rollback and restore, and a cutover without duplicate collectors. |
-| Large imports ([#26](https://github.com/ferrynl/ha-control-center/issues/26)) | Verify real input/table coverage and verify progress on real HAOS and add server-side cancellation. The synthetic 403 MB snapshot passed the local import and restore path. |
-| Live security ([#5](https://github.com/ferrynl/ha-control-center/issues/5), [#24](https://github.com/ferrynl/ha-control-center/issues/24)) | Verify running-image CVE correlation and worker deployment on HAOS. Complete safe export and historical diagnostics. |
-| Network ([#4](https://github.com/ferrynl/ha-control-center/issues/4), [#23](https://github.com/ferrynl/ha-control-center/issues/23)) | Validate devices, topology and live collector coverage; verify retained health history and add direct ping. |
-| Storage and hardware ([#1](https://github.com/ferrynl/ha-control-center/issues/1), [#2](https://github.com/ferrynl/ha-control-center/issues/2), [#3](https://github.com/ferrynl/ha-control-center/issues/3)) | Verify app storage attribution, growth coverage and least-privilege SMART access on HAOS. |
-| Dashboard and repository quality ([#8](https://github.com/ferrynl/ha-control-center/issues/8), [#16](https://github.com/ferrynl/ha-control-center/issues/16)) | Complete HAOS display acceptance and verify repository security settings. |
+| Action inbox | See new alerts by severity or module, open the supporting evidence and acknowledge or snooze items. |
+| Device activity | Set watchlists for key devices and view first and last observations, traffic changes and collector coverage. |
+| Recovery workspace | Review backup freshness and app coverage, and record an isolated restore rehearsal. |
+| Saved views and local notifications | Save filters and dashboard layouts, then choose which conditions notify through Home Assistant. |
+| Maintenance timeline | Correlate app upgrades, restart and configuration events with changes in traffic, storage or collector health. |
 
-Before wider rollout, complete the real HAOS checks in #36 and the relevant worker and hardware acceptance. #7 tracks the completed experimental channel rollout.
+## Reference
+
+- [Release and architecture evidence](RELEASE_EVIDENCE.md)
+- [HAOS acceptance checklist](HAOS_RELEASE_CHECKLIST.md)
+- [Migration and rollback](MIGRATION.md)
 
 ## Source baselines
 - HA Bandwidth 0.30.6: ferrynl/ha-bandwidth@96e6e335b78fa1f2a7fe80739b79c8535a6181df

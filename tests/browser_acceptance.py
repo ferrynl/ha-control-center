@@ -191,9 +191,10 @@ with sync_playwright() as p:
         assert traffic.locator(".traffic-plot.hide-tx").is_visible()
         dashboard.get_by_role("img", name="Grootste appopslag").wait_for()
         dashboard.get_by_role("img", name="Back-upgrootte").wait_for()
-        dashboard.locator("svg [tabindex]").first.focus()
-        assert dashboard.locator(".dashboard-chart-readout").first.inner_text() == "Kritiek · Bevindingen: 0"
-        dashboard.get_by_role("button", name="Grafiek vergroten").first.click()
+        security_chart = dashboard.locator(".measurement-chart").filter(has_text="Bevindingen per ernst")
+        security_chart.locator("svg [tabindex]").first.dispatch_event("pointerenter")
+        assert security_chart.locator(".dashboard-chart-readout").inner_text() == "Kritiek · Bevindingen: 0"
+        security_chart.get_by_role("button", name="Grafiek vergroten").click()
         page.get_by_role("dialog").wait_for()
         page.keyboard.press("Escape")
         assert page.locator("#version").is_visible()
@@ -212,7 +213,7 @@ with sync_playwright() as p:
         storage.get_by_text("The collector could not access a disk or its snapshot.").wait_for()
         storage.get_by_role("img", name="Daily reported storage", exact=False).wait_for()
         storage.get_by_role("img", name="App storage comparison").wait_for()
-        storage.get_by_role("button", name="Enlarge chart").first.click()
+        storage.get_by_role("button", name="Grafiek vergroten").first.click()
         page.get_by_role("dialog").wait_for()
         page.get_by_role("button", name="Close", exact=True).click()
         assert storage.get_by_role("row", name="First app", exact=False).get_by_text("≥ 2 KiB").is_visible()
@@ -262,7 +263,8 @@ with sync_playwright() as p:
         backups = page.locator("#module-backups")
         backups.get_by_role("columnheader", name="Whole backup size").wait_for()
         backups.get_by_role("img", name="Backup size history").wait_for()
-        assert backups.get_by_text("full", exact=True).is_visible()
+        backups.get_by_label("Filter backup type").select_option("full")
+        assert backups.get_by_role("cell",name="full",exact=True).is_visible()
         assert storage.count() == 0
         navigate("network")
         assert page.locator("#module-network > .status[data-state=unavailable]").is_visible()

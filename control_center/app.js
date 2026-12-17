@@ -155,13 +155,26 @@ async function loadHistory(panel, app) {
   }
 }
 
+function moduleMetrics(parent, metrics){
+  const grid=element("div");
+  grid.className="module-metrics";
+  for(const [label,value] of metrics){
+    const card=element("div");
+    card.className="module-metric";
+    card.append(element("span",label),element("strong",String(value)));
+    grid.append(card);
+  }
+  parent.append(grid);
+}
+
 async function loadStorage(section) {
   try {
     const inventory = await getJSON("api/storage");
     if (inventory.checked_at) {
       section.append(element("p", "Checked " + new Date(inventory.checked_at).toLocaleString()));
     }
-    const measured = inventory.apps.some(app => app.reported_bytes !== null);
+    const measured = inventory.apps.filter(app => app.reported_bytes !== null).length;
+    moduleMetrics(section,[["Apps in inventory",inventory.apps.length],["Apps with reported sizes",measured]]);
     if (!measured) section.append(element("p", "Supervisor app sizes are unavailable."));
     if (inventory.history_status === "unavailable") {
       section.append(element("p", "New measurements could not be saved to storage history."));
@@ -207,7 +220,24 @@ async function loadStorage(section) {
       for (const [slug, button] of views) button.setAttribute("aria-pressed", String(slug === app.slug));
       loadHistory(history, app);
     }
-    section.append(measurementChart("App storage comparison",inventory.apps.map(a=>({...a,label:a.name})),[{key:"data_bytes",label:"Data"},{key:"config_bytes",label:"Configuration"}],formatBytes),table.wrapper, history);
+    const search=element("input");
+    search.type="search";
+    search.placeholder="Search apps";
+    search.setAttribute("aria-label","Search storage apps");
+    const count=element("p");
+    count.setAttribute("role","status");
+    function filterApps(){
+      const query=search.value.trim().toLocaleLowerCase();
+      let visible=0;
+      for(const entry of sortable){
+        entry.row.hidden=!entry.values[0].toLocaleLowerCase().includes(query);
+        if(!entry.row.hidden)visible++;
+      }
+      count.textContent=visible+" of "+sortable.length+" apps";
+    }
+    search.addEventListener("input",filterApps);
+    filterApps();
+    section.append(measurementChart("App storage comparison",inventory.apps.map(a=>({...a,label:a.name})),[{key:"data_bytes",label:"Data"},{key:"config_bytes",label:"Configuration"}],formatBytes,"bar",true),search,count,table.wrapper,history);
     select(inventory.apps[0]);
   } catch {
     section.append(element("p", "Storage inventory is unavailable."));
@@ -648,13 +678,26 @@ async function loadBackups(section) {
       return;
     }
 
-    const number = new Intl.NumberFormat(undefined, {maximumFractionDigits: 2});
-    const table = makeTable(["Backup time", "Type", "Whole backup size"]);
-    for (const backup of snapshot.backups) {
-      const size = backup.size_mb === null ? "Unavailable" : number.format(backup.size_mb) + " MB";
-      addRow(table.rows, [new Date(backup.date).toLocaleString(), backup.type, size]);
+    const backups=snapshot.backups.slice().sort((a,b)=>Date.parse(b.date)-Date.parse(a.date));
+    const formatSize=value=>Number.isFinite(value)?trafficNumber.format(value)+" MB":"Unavailable";
+    moduleMetrics(section,[["Reported backups",backups.length],["Newest backup",new Date(backups[0].date).toLocaleDateString()],
+      ["Newest backup size",formatSize(backups[0].size_mb)]]);
+    const filter=element("select");
+    filter.setAttribute("aria-label","Filter backup type");
+    for(const [value,label] of [["","All backup types"],...Array.from(new Set(backups.map(row=>row.type)),type=>[type,type])]){
+      const option=element("option",label);option.value=value;filter.append(option);
     }
-    section.append(measurementChart("Backup size history",snapshot.backups.slice().sort((a,b)=>Date.parse(a.date)-Date.parse(b.date)).map(r=>({label:r.date.slice(0,10),size:r.size_mb})),[{key:"size",label:"Whole backup"}],v=>v.toFixed(1)+" MB","line"),table.wrapper);
+    const output=element("div");
+    function render(){
+      const selected=backups.filter(row=>!filter.value||row.type===filter.value);
+      const table=makeTable(["Backup time","Type","Whole backup size"]);
+      for(const row of selected)addRow(table.rows,[new Date(row.date).toLocaleString(),row.type,formatSize(row.size_mb)]);
+      output.replaceChildren(measurementChart("Backup size history",selected.slice().reverse()
+        .map(row=>({label:row.date.slice(0,10),size:row.size_mb})),[{key:"size",label:"Whole backup"}],formatSize,"line",true),table.wrapper);
+    }
+    filter.addEventListener("change",render);
+    section.append(filter,output);
+    render();
   } catch {
     section.append(element("p", "Backup inventory is unavailable."));
   }
@@ -794,6 +837,8 @@ async function loadPerformance(section) {
     if(data.status==="unavailable"){
       section.append(element("p","Live performance measurements unavailable."));
     }else{
+      moduleMetrics(section,[["CPU utilization",formatPercent(data.cpu)],["RAM utilization",formatPercent(data.ram.percent)],
+        ["Swap utilization",formatPercent(data.swap.percent)]]);
       section.append(element("p",data.scope));
       const table=makeTable(["Resource","Used","Total","Utilization"]);
       addRow(table.rows,["CPU","Not applicable","Not applicable",formatPercent(data.cpu)]);
@@ -1425,6 +1470,9 @@ async function loadCveCoverage(panel, appName, selectApp) {
     coverage.append(element("summary","Scandekking per app ("+cves.apps.length+")"),scan.wrapper);
     panel.replaceChildren(element("h3","Central CVE inventory"),
       element("p","Nul betekent dat Trivy geen bekende CVE’s meldde binnen de gedetecteerde pakketten."));
+    const matched=cves.apps.filter(row=>row.running_identity==="matched"&&row.counts);
+    moduleMetrics(panel,[["Apps in inventaris",cves.apps.length],["Gekoppelde scanresultaten",matched.length],
+      ["Apps met gemelde CVE’s",ranked.length]]);
     if(cves.apps.some(row=>row.running_identity==="matched"&&row.counts&&row.packages==null)){
       panel.append(element("p","Voor sommige gekoppelde scans ontbreekt het pakketaantal. Werk de CVE-worker bij en voer een nieuwe scan uit om het actuele pakketbewijs op te halen."));
     }
@@ -1477,6 +1525,7 @@ async function loadSecurity(section) {
 async function loadMigration(section) {
   try {
     const data=await getJSON("api/migration");
+    moduleMetrics(section,[["Sources checked",data.sources.length],["Detected sources",data.sources.filter(row=>row.status==="detected").length]]);
     section.append(element("p",data.scope));
     const table=makeTable(["Source app","Detection","Version"]);
     for(const row of data.sources) addRow(table.rows,[row.source==="bandwidth"?"HA Bandwidth":"Security Center Pro (test)",row.status.replaceAll("_"," "),row.version||"Unknown"]);
@@ -2029,9 +2078,11 @@ async function loadHealth(section){
   const [dns,router,modem]=checks.map(r=>r.status==="fulfilled"?r.value:null);
   const table=makeTable(["Check","Result","Checked at"]);
   for(const [name,value] of [["NextDNS",dns],["OpenWrt",router],["Zyxel",modem]])addRow(table.rows,[name,value?.status||"Unavailable",value?.checked_at||"Unavailable"]);
+  moduleMetrics(section,[["Collectors reporting",checks.filter(item=>item.value?.status==="reported").length+" / "+checks.length],
+    ["NextDNS responses",(dns?.results||[]).length?dns.results.length+" methods":"Unavailable"]]);
   section.append(element("h2","Network health"),table.wrapper);
   const rows=(dns?.results||[]).map(r=>({...r,label:r.method,loss:Number.isFinite(r.sent)&&Number.isFinite(r.received)&&r.sent>0&&r.received>=0&&r.received<=r.sent?100*(r.sent-r.received)/r.sent:null}));
-  section.append(measurementChart("NextDNS latency and jitter",rows,[{key:"avg_ms",label:"Latency"},{key:"jitter_ms",label:"Jitter"}],v=>v.toFixed(1)+" ms"),measurementChart("DNS unanswered queries",rows,[{key:"loss",label:"Unanswered"}],v=>v.toFixed(0)+"%"));
+  section.append(measurementChart("NextDNS latency and jitter",rows,[{key:"avg_ms",label:"Latency"},{key:"jitter_ms",label:"Jitter"}],v=>v.toFixed(1)+" ms","bar",true),measurementChart("DNS unanswered queries",rows,[{key:"loss",label:"Unanswered"}],v=>v.toFixed(0)+"%","bar",true));
   const detail=makeTable(["Method","Replies","Latency","Jitter"]);
   for(const r of rows)addRow(detail.rows,[r.method,String(r.received??"—")+" / "+String(r.sent??"—"),r.avg_ms==null?"Unavailable":r.avg_ms+" ms",r.jitter_ms==null?"Unavailable":r.jitter_ms+" ms"]);
   section.append(detail.wrapper,element("p","DNS unanswered queries are separate from ICMP packet loss."));
@@ -2045,7 +2096,7 @@ async function loadHealth(section){
       const doh=row.results.find(result=>result.method==="doh");
       return {label:new Date(row.checked_at).toLocaleTimeString(),avg_ms:doh.avg_ms,jitter_ms:doh.jitter_ms};
     });
-    section.append(measurementChart("NextDNS HTTPS history",points,[{key:"avg_ms",label:"Latency"},{key:"jitter_ms",label:"Jitter"}],v=>v.toFixed(1)+" ms","line"));
+    section.append(measurementChart("NextDNS HTTPS history",points,[{key:"avg_ms",label:"Latency"},{key:"jitter_ms",label:"Jitter"}],v=>v.toFixed(1)+" ms","line",true));
   }
   section.append(networkLink("NextDNS instellen","network-settings"));
 }
@@ -2054,6 +2105,9 @@ async function loadIncidents(section){
   if(!section.isConnected)return;
   section.append(element("h2","Current collector diagnostics"),element("p","Collector status and observed changes."));
   if(!data){section.append(element("p","Diagnostics unavailable."));return;}
+  moduleMetrics(section,[["Collectors",data.entries.length],
+    ["Need attention",data.entries.filter(row=>row.status!=="reported").length],
+    ["Saved changes",data.history?.samples?.length??"Unavailable"]]);
   const filter=element("select");filter.setAttribute("aria-label","Filter diagnostic status");
   for(const [key,label] of [["all","All"],["attention","Needs attention"]]){const o=element("option",label);o.value=key;filter.append(o);}
   const panel=element("div");
@@ -2071,6 +2125,16 @@ async function loadIncidents(section){
 
 const icons = {dashboard:"▦",network:"◎","network-settings":"⚙",bandwidth:"⇅",security:"◇",performance:"↗",storage:"▤",backups:"◫",health:"♡",incidents:"≡",migration:"⚙"};
 const networkSettingsPage={key:"network-settings",label:"Netwerkinstellingen"};
+const moduleLinks={
+  bandwidth:[["Network & devices","network"]],
+  security:[["Logs & incidents","incidents"]],
+  performance:[["Storage & SMART","storage"]],
+  storage:[["Performance","performance"],["Backups","backups"]],
+  backups:[["Storage & SMART","storage"],["Migration","migration"]],
+  health:[["Network & devices","network"],["Logs & incidents","incidents"]],
+  incidents:[["Health center","health"],["Security checks","security"]],
+  migration:[["Backups","backups"]]
+};
 const loaders = {health:loadHealth,incidents:loadIncidents,network:loadNetwork,"network-settings":loadNetworkSettings,migration:loadMigration,performance:loadPerformance,security:loadSecurity,bandwidth:loadBandwidth,backups:loadBackups,storage:section=>{loadStorage(section);loadSmart(section);}};
 let inventory = [], active = "", routeGeneration = 0;
 const sidebar = document.getElementById("sidebar");
@@ -2252,6 +2316,15 @@ function renderPage(force=false){
   }else{
     const section=element("section");section.id="module-"+selected.key;
     if(selected.status)section.append(status(selected));
+    const links=moduleLinks[next];
+    if(links){
+      const toolbar=element("div");
+      toolbar.className="network-controls module-toolbar";
+      toolbar.setAttribute("role","group");
+      toolbar.setAttribute("aria-label","Related pages");
+      for(const [label,route] of links)toolbar.append(networkLink(label,route));
+      section.append(toolbar);
+    }
     target.append(section);
     if(loaders[next])loaders[next](section);
     else section.append(element("p","This module is not connected yet."));

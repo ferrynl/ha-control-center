@@ -229,3 +229,30 @@ main{padding:24px clamp(16px,3vw,40px);min-width:0;width:100%}.page-header{displ
 .network-controls a { color: var(--text); text-decoration: none; }
 .network-controls a:hover,
 .network-controls a:focus-visible { border-color: var(--accent); }
+
+.module-toolbar { margin: 10px 0 18px; }
+.module-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  gap: 12px;
+  margin: 14px 0 22px;
+}
+.module-metric {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: clamp(12px, 2vw, 21px);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--accent);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.module-metric span { color: var(--muted); font-size: .9rem; }
+.module-metric strong {
+  font-size: clamp(1.05rem, 2vw, 1.65rem);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+#module-health .measurement-chart svg,
+#module-backups .measurement-chart svg,
+#module-storage .measurement-chart svg { max-height: 270px; }
