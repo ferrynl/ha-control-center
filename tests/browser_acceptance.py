@@ -331,7 +331,7 @@ with sync_playwright() as p:
         security.get_by_role("button", name="Filters wissen").click()
         security.get_by_role("status").get_by_text("3 bevindingen", exact=True).wait_for()
         security.locator(".security-filters .security-app-picker summary").click()
-        security.get_by_role("button", name="Selectie wissen").click()
+        security.get_by_role("button", name="Selectie wissen", exact=True).click()
         assert security.get_by_role("button", name="Exporteren als CSV").is_disabled()
         security.get_by_role("group", name="Apps selecteren").get_by_role("checkbox", name="example_app").check()
         security.get_by_role("checkbox", name="other_app").check()
