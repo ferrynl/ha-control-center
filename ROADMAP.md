@@ -1,5 +1,9 @@
 # Home Control Center roadmap
 
+## Beta 30
+
+Verify selected app scans, cancellation, snapshot clearing and managed worker setup on physical HAOS in [#74](https://github.com/ferrynl/ha-control-center/issues/74).
+
 ## Beta 28
 
 Verify fresh UI installation, shared scan evidence, Auto update and restart of the Supervisor-managed companion app on physical HAOS in [#69](https://github.com/ferrynl/ha-control-center/issues/69). Clarify package and detection-location evidence in [#70](https://github.com/ferrynl/ha-control-center/issues/70).

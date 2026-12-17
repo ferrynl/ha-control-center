@@ -24,6 +24,9 @@ def normalize(data, now, details=False):
     for app in data["apps"][:256]:
         if not isinstance(app, dict) or not valid_slug(app.get("slug")):
             continue
+        app_stamp = app.get("sampled_at", stamp)
+        if type(app_stamp) not in (int, float) or not 0 <= now - app_stamp <= 86400:
+            continue
         digest = app.get("digest")
         if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
             continue

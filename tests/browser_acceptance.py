@@ -35,14 +35,19 @@ def route(request):
     elif name == "api/security/scan":
         page = request.request.frame.page
         if request.request.method == "POST":
-            assert request.request.headers["x-cc-scan"] == "start"
+            action = request.request.headers["x-cc-scan"]
+            if action == "clear":
+                request.fulfill(json={"state": "cleared", "managed_controls": True, "finished_at": 1797148801})
+                return
+            assert action == "select"
+            assert request.request.post_data_json == ["23e0b5b5_example_app"]
             page.scan_requested = True
-            request.fulfill(status=202, json={"state": "running", "accepted": True,
+            request.fulfill(status=202, json={"state": "running", "accepted": True, "managed_controls": True,
                 "progress": {"phase": "scan", "visited": ["discovery", "database", "scan"],
                              "images_total": 1, "images_done": 0, "apps_total": 2, "apps_done": 0,
                              "active_app": "example_app"}})
         elif getattr(page, "scan_requested", False):
-            request.fulfill(json={"state": "completed", "finished_at": 1797148800, "started_at": 1797148799, "scanned": 2, "failed": 0,
+            request.fulfill(json={"state": "completed", "managed_controls": True, "finished_at": 1797148800, "started_at": 1797148799, "scanned": 2, "failed": 0,
                 "snapshot_at": 1797148800,
                 "events": [{"phase": "scan", "event": "app_start", "slug": "example_app", "at": 1797148799},
                            {"phase": "scan", "event": "app_end", "slug": "example_app", "at": 1797148799.2, "packages": 36}],
@@ -51,7 +56,7 @@ def route(request):
                              "apps": [{"slug": "example_app", "state": "completed", "cached": False},
                                       {"slug": "other_app", "state": "completed", "cached": True}]}})
         else:
-            request.fulfill(json={"state": "idle"})
+            request.fulfill(json={"state": "idle", "managed_controls": True})
     elif name.startswith(("api/security/findings?", "api/security/findings.csv?")):
         query = parse_qs(urlsplit(request.request.url).query)
         rows = [
@@ -277,6 +282,8 @@ with sync_playwright() as p:
         security.locator(".finding-evidence[open]").get_by_text("Aangetroffen pakket", exact=True).wait_for()
         security.locator(".finding-evidence[open]").get_by_text("Detectieregel", exact=True).wait_for()
         security.get_by_role("cell", name="12", exact=True).wait_for()
+        security.get_by_text("Kies apps voor de scan", exact=True).click()
+        security.get_by_role("group", name="Apps voor de scan").get_by_role("checkbox", name="example_app").check()
         security.get_by_role("button", name="Scan starten").click()
         security.get_by_text("Beveiligingsscan bezig…", exact=True).wait_for()
         security.get_by_text("Images scannen · Bezig", exact=True).wait_for()
@@ -302,10 +309,10 @@ with sync_playwright() as p:
         security.get_by_text("Geen bevindingen voor deze filters.").wait_for()
         security.get_by_role("button", name="Filters wissen").click()
         security.get_by_role("status").get_by_text("3 bevindingen", exact=True).wait_for()
-        security.locator(".security-app-picker summary").click()
+        security.locator(".security-filters .security-app-picker summary").click()
         security.get_by_role("button", name="Selectie wissen").click()
         assert security.get_by_role("button", name="Exporteren als CSV").is_disabled()
-        security.get_by_role("checkbox", name="example_app").check()
+        security.get_by_role("group", name="Apps selecteren").get_by_role("checkbox", name="example_app").check()
         security.get_by_role("checkbox", name="other_app").check()
         security.get_by_role("status").get_by_text("2 bevindingen", exact=True).wait_for()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -315,6 +322,9 @@ with sync_playwright() as p:
         assert "example_app;CVE-2026-1234" in csv_text
         assert "other_app;GHSA-example" in csv_text
         assert "third_app" not in csv_text
+        page.once("dialog", lambda dialog: dialog.accept())
+        security.get_by_role("button", name="Alle bevindingen wissen").click()
+        security.get_by_text("Alle opgeslagen CVE-bevindingen zijn gewist.", exact=False).wait_for()
 
         navigate("migration")
         page.get_by_role("button", name="Prepare selected source").wait_for()

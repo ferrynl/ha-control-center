@@ -17,7 +17,7 @@ from .monitor_history import MonitorHistory, RETENTION_SECONDS
 from .database_history import DatabaseHistory
 from .cve_inventory import correlate, export_csv, read as read_cves, search as search_cves
 from .cve_trivy import SEVERITIES
-from .scan_control import ask_worker
+from .scan_control import MAX_COMMAND_BYTES, ask_managed_worker, valid_selection
 from .docker_storage import merge as merge_docker
 from .docker_snapshot import read_snapshot as read_docker
 from .network_bridge import NetworkMonitor
@@ -71,11 +71,29 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(403)
             return
         if self.path == "/api/security/scan":
-            if self.headers.get("X-CC-Scan") != "start" or not empty_request(self):
-                self.close_connection = True
+            action = self.headers.get("X-CC-Scan")
+            apps = None
+            self.close_connection = True
+            try:
+                if action == "select":
+                    lengths = self.headers.get_all("Content-Length", [])
+                    if (len(lengths) != 1 or self.headers.get("Transfer-Encoding")
+                            or self.headers.get("Content-Type") != "application/json"):
+                        raise ValueError
+                    length = int(lengths[0])
+                    if not 0 < length < MAX_COMMAND_BYTES - 8:
+                        raise ValueError
+                    self.connection.settimeout(5)
+                    raw = self.rfile.read(length)
+                    apps = json.loads(raw)
+                    if len(raw) != length or not valid_selection(apps):
+                        raise ValueError
+                elif action not in ("stop", "clear") or not empty_request(self):
+                    raise ValueError
+            except (OSError, ValueError, RecursionError):
                 self.send_error(400, "Invalid scan request")
                 return
-            result = ask_worker("start")
+            result = ask_managed_worker(action, apps)
             status = 202 if result.get("accepted") else (503 if result["state"] == "unavailable" else 409)
             body = self.encode_json(result)
             self.send_response(status)
@@ -317,7 +335,7 @@ class Handler(BaseHTTPRequestHandler):
             body = self.encode_json(self.performance.snapshot)
             kind = "application/json"
         elif path == "/api/security/scan":
-            body = self.encode_json(ask_worker("status"))
+            body = self.encode_json(ask_managed_worker())
             kind = "application/json"
         elif path in ("/api/security/findings", "/api/security/findings.csv"):
             try:
