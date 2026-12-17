@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## [0.2.0-beta.32](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.32)
 
 - Rework Network & devices with collector status, WAN period totals, interactive DNS charts and a searchable daily device traffic table backed by HA Bandwidth.
 - Move OpenWrt, modem and NextDNS controls to the dedicated Network settings page. [#79](https://github.com/ferrynl/ha-control-center/issues/79)
+- Add related-page shortcuts and measurement summaries across Security, Performance, Storage, Backups, Health, Incidents and Migration.
+- Filter backup types and storage apps, and explore measurement values interactively in the updated charts. [#81](https://github.com/ferrynl/ha-control-center/issues/81)
 
 ## Supervisor-managed CVE worker 0.2.0-beta.31
 

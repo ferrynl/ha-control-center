@@ -262,7 +262,8 @@ with sync_playwright() as p:
         backups = page.locator("#module-backups")
         backups.get_by_role("columnheader", name="Whole backup size").wait_for()
         backups.get_by_role("img", name="Backup size history").wait_for()
-        assert backups.get_by_text("full", exact=True).is_visible()
+        backups.get_by_label("Filter backup type").select_option("full")
+        assert backups.get_by_role("cell",name="full",exact=True).is_visible()
         assert storage.count() == 0
         navigate("network")
         assert page.locator("#module-network > .status[data-state=unavailable]").is_visible()
