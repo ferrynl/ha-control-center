@@ -1118,13 +1118,37 @@ function securityScanControls(section,refreshFindings,appName){
   const toolbar=element("div");
   toolbar.className="security-page";
   const start=element("button","Scan starten");
+  const stop=element("button","Scan stoppen");
+  const clear=element("button","Alle bevindingen wissen");
   const refresh=element("button","Resultaten vernieuwen");
-  start.type=refresh.type="button";
-  start.disabled=true;
+  const picker=element("details");
+  picker.className="security-app-picker";
+  const pickerLabel=element("summary","Kies apps voor de scan");
+  const choices=element("div");
+  choices.className="security-app-choices";
+  choices.setAttribute("role","group");
+  choices.setAttribute("aria-label","Apps voor de scan");
+  const selected=new Set();
+  picker.append(pickerLabel,choices);
+  const setup=element("div");
+  setup.className="scan-worker-setup";
+  setup.hidden=true;
+  const setupReason=element("p");
+  const setupLink=element("a","Installatiehandleiding");
+  setupLink.href="https://github.com/ferrynl/ha-apps/blob/main/control_center_cve_worker/DOCS.md";
+  setupLink.target="_blank";
+  setupLink.rel="noopener noreferrer";
+  setup.append(element("strong","Control Center CVE Worker instellen"),setupReason,
+    element("p","Installeer of werk Control Center CVE Worker bij via Instellingen → Apps → Appwinkel en klik op Starten."),
+    element("p","Schakel Beschermingsmodus alleen voor deze worker uit. Supervisor koppelt dan de Docker API waarmee de worker de geïnstalleerde images kan uitlezen. Deze toegang geeft controle over Docker op de host."),
+    setupLink);
+  for(const button of [start,stop,clear,refresh])button.type="button";
+  stop.hidden=true;
+  start.disabled=clear.disabled=true;
   const status=element("p","Scanworker controleren…");
   status.setAttribute("role","status");
-  toolbar.append(start,refresh);
-  section.prepend(toolbar,status);
+  toolbar.append(picker,start,stop,clear,refresh);
+  section.prepend(toolbar,status,setup);
   const progressPanel=element("div");
   progressPanel.className="security-scan-progress";
   progressPanel.hidden=true;
@@ -1240,7 +1264,39 @@ function securityScanControls(section,refreshFindings,appName){
       detailBody.append(table.wrapper);
     }
   }
-  let busy=false, timer, lastFinished, evidenceRequest=0;
+  let busy=false, timer, lastFinished, evidenceRequest=0, currentState="unavailable", managed=false;
+  async function loadChoices(){
+    const report=await getJSON("api/security/cves").catch(()=>null);
+    if(!section.isConnected||!report)return;
+    const apps=report.apps.filter(app=>["matched","unscanned","identity_mismatch"].includes(app.running_identity));
+    const valid=new Set(apps.map(app=>app.slug));
+    for(const slug of selected)if(!valid.has(slug))selected.delete(slug);
+    choices.replaceChildren();
+    for(const app of apps.sort((a,b)=>appName(a.slug).localeCompare(appName(b.slug),"nl"))){
+      const label=element("label",appName(app.slug));
+      const box=element("input");
+      box.type="checkbox";
+      box.checked=selected.has(app.slug);
+      box.addEventListener("change",()=>{
+        if(box.checked)selected.add(app.slug);
+        else selected.delete(app.slug);
+        controls();
+      });
+      label.prepend(box);
+      choices.append(label);
+    }
+    if(!apps.length)choices.append(element("p","Nog geen draaiende apps beschikbaar. Vernieuw zodra de worker de inventaris heeft gelezen."));
+    controls();
+  }
+  function controls(){
+    const running=currentState==="running";
+    const ready=managed&&!busy&&!running;
+    picker.hidden=!managed;
+    start.disabled=!ready||!selected.size;
+    stop.hidden=!running||!managed;
+    clear.disabled=!ready;
+    pickerLabel.textContent=selected.size?selected.size+" apps geselecteerd":"Kies apps voor de scan";
+  }
   async function checkEvidence(data){
     const request=++evidenceRequest;
     provenance.textContent="";
@@ -1259,10 +1315,21 @@ function securityScanControls(section,refreshFindings,appName){
     partial:"Beveiligingsscan voltooid. Een deel van de apps kon niet worden gescand.",
     failed:"Beveiligingsscan mislukt. Controleer de scanworker.",
     no_apps:"Geen scanbare Home Assistant-apps gevonden in de Docker-inventaris.",
+    cancelled:"Beveiligingsscan gestopt. Eerdere resultaten zijn behouden.",
+    cleared:"Alle opgeslagen CVE-bevindingen zijn gewist.",
     unavailable:"Scanworker niet bereikbaar. Installeer of start Control Center CVE Worker via de Home Assistant-appwinkel.",
   };
   function render(data){
-    start.disabled=busy||!["idle","completed","partial","failed","no_apps"].includes(data.state);
+    const connected=data.managed_controls===true;
+    if(connected&&(!managed||(!choices.querySelector("input")&&data.state!=="running")))loadChoices();
+    managed=connected;
+    currentState=data.state;
+    setup.hidden=managed;
+    setupReason.textContent=data.reason==="legacy_worker"?
+      "De verbonden container ondersteunt de nieuwe scanbediening niet. Stop de handmatig gestarte worker voordat je de beheerde app start.":
+      "Control Center kan geen beheerde worker bereiken.";
+    stop.disabled=busy||Boolean(data.stopping)||data.progress?.phase==="publishing";
+    controls();
     let label=states[data.state]||states.unavailable;
     if(data.state==="running"){
       if(lastFinished===undefined)lastFinished=null;
@@ -1279,7 +1346,7 @@ function securityScanControls(section,refreshFindings,appName){
       }
       lastFinished=data.finished_at;
     }
-    status.textContent=label;
+    status.textContent=data.stopping?"Beveiligingsscan wordt gestopt…":label;
     renderProgress(data);
   }
   async function check(){
@@ -1295,25 +1362,34 @@ function securityScanControls(section,refreshFindings,appName){
     clearTimeout(timer);
     timer=setTimeout(check,delay);
   }
-  start.addEventListener("click",async()=>{
+  async function command(action, apps){
     if(busy)return;
-    busy=true;start.disabled=true;clearTimeout(timer);
-    status.textContent="Scan aanvragen…";
-    progressPanel.hidden=true;
+    busy=true;
+    clearTimeout(timer);
+    controls();
+    stop.disabled=true;
+    const headers={"X-CC-Scan":action};
+    if(apps)headers["Content-Type"]="application/json";
     let data;
     try{
-      const response=await fetch("api/security/scan",{
-        method:"POST",headers:{"X-CC-Scan":"start"},signal:AbortSignal.timeout(6000),
-      });
+      const response=await fetch("api/security/scan",{method:"POST",headers,
+        body:apps?JSON.stringify(apps):undefined,signal:AbortSignal.timeout(6000)});
       data=await response.json();
     }catch{data={state:"unavailable"};}
     busy=false;
     if(!section.isConnected)return;
     render(data);
+    if(data.state==="cleared")refreshFindings();
     schedule(data.state==="running"?750:10000);
+  }
+  start.addEventListener("click",()=>command("select",[...selected]));
+  stop.addEventListener("click",()=>command("stop"));
+  clear.addEventListener("click",()=>{
+    if(window.confirm("Alle opgeslagen CVE-bevindingen wissen? Je kunt ze opnieuw opbouwen met een nieuwe scan."))command("clear");
   });
   refresh.addEventListener("click",()=>{
     refreshFindings();
+    if(managed)loadChoices();
     check();
   });
   check();

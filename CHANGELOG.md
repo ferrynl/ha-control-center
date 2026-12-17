@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.0-beta.30](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.30)
+
+- Require a current Supervisor-managed CVE worker for scan actions and explain setup and Docker API permissions in Security.
+- Scan only the selected apps, cancel an active scan, or clear CVE findings after confirmation. Selected scans retain fresh evidence for other apps. [#74](https://github.com/ferrynl/ha-control-center/issues/74)
+
 ## [0.2.0-beta.28](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.28)
 
 - Document app-store installation and Supervisor updates for the companion CVE worker. [#69](https://github.com/ferrynl/ha-control-center/issues/69)

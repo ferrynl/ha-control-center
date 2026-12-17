@@ -6,7 +6,7 @@ from threading import Thread
 import unittest
 from unittest.mock import patch
 
-from control_center.scan_control import ScanJobs, ask_worker, control_socket, peer_is_service
+from control_center.scan_control import ScanCancelled, ScanJobs, ask_worker, control_socket, peer_is_service
 
 
 class ScanControlTests(unittest.TestCase):
@@ -39,6 +39,35 @@ class ScanControlTests(unittest.TestCase):
         self.assertEqual([event["event"] for event in result["events"]],
                          ["phase", "phase", "phase", "app_start", "app_end"])
         self.assertEqual(result["events"][-1]["reason"], "timeout")
+
+    def test_managed_jobs_require_a_selection_and_can_stop_or_clear(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+
+        started = Event()
+        cleared = []
+
+        def scan(progress, apps, cancel):
+            self.assertEqual(apps, {"example_app"})
+            started.set()
+            if cancel.wait(2):
+                raise ScanCancelled
+            return {"state": "failed"}
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            jobs = ScanJobs(executor, scan, lambda: None, clear=lambda: cleared.append(True))
+            self.assertFalse(jobs.response(b"start\n")["accepted"])
+            self.assertFalse(jobs.response(b"select []\n")["accepted"])
+            self.assertTrue(jobs.response(b'select ["example_app"]\n')["accepted"])
+            self.assertTrue(started.wait(2))
+            self.assertFalse(jobs.response(b"clear\n")["accepted"])
+            self.assertTrue(jobs.response(b"stop\n")["stopping"])
+            with self.assertRaises(ScanCancelled):
+                jobs.active.result(timeout=2)
+            jobs.tick()
+            self.assertEqual(jobs.response(b"status\n")["state"], "cancelled")
+            self.assertEqual(jobs.response(b"clear\n")["state"], "cleared")
+            self.assertEqual(cleared, [True])
 
     def test_authorized_socket_round_trip_and_missing_worker(self):
         with TemporaryDirectory() as work:

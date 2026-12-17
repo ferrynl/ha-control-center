@@ -105,3 +105,12 @@ A digest match confirms that the results apply to the currently running image. T
 Keep the existing evidence files and worker cache. The worker atomically replaces the published snapshot after scanning. The socket, evidence directory and database cache are part of the working setup. Emptying them cannot generate an advisory source line.
 
 With beta 27 or later, the scan panel verifies that the view uses the snapshot published by the connected worker for that run. If it reports a mismatch, compare the worker's output mount with the app's evidence directory. An explicit `CC_CVE_SNAPSHOT` overrides the app's default shared snapshot path. The app and worker should reference the same file. Compare the active worker image with `docker inspect control-center-cve --format '{{.Config.Image}}'` if the installation uses that container name.
+
+
+### Managed scan actions
+
+Use the beta 30 or later managed CVE Worker to control scans in Security. Choose
+the apps to scan and start the job. The managed worker does not start an
+all-app scan on startup. A cancelled job keeps the previous snapshot. Clear
+findings to reset the CVE snapshot while retaining the app inventory and scanner
+cache. Older or manually launched workers cannot use the Security scan controls.
