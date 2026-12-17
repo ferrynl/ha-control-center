@@ -2,7 +2,7 @@
 
 ## Current beta
 
-Beta 32 brings the Network & devices redesign to the Home Assistant beta channel, adds dedicated network settings and makes the other modules easier to navigate and inspect. The release work is tracked in [#81](https://github.com/ferrynl/ha-control-center/issues/81). See the [changelog](CHANGELOG.md) for shipped details.
+Beta 33 improves status labels, per-app scan evidence, scan selection and failed-rescan diagnostics. [#84](https://github.com/ferrynl/ha-control-center/issues/84) tracks the release. Physical validation for the running web image, selected scans and the previously failing apps stays tracked in [#54](https://github.com/ferrynl/ha-control-center/issues/54), [#74](https://github.com/ferrynl/ha-control-center/issues/74) and [#77](https://github.com/ferrynl/ha-control-center/issues/77). See the [changelog](CHANGELOG.md) for all shipped details.
 
 ## Open work
 

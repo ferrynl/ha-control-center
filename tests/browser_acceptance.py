@@ -178,6 +178,7 @@ with sync_playwright() as p:
         page.get_by_role("heading", name="Dashboard").wait_for()
         page.locator(".dashboard-card").first.wait_for()
         assert page.locator(".dashboard-card").count()==9
+        assert page.get_by_text("partial", exact=True).count()==0
         assert page.locator("#modules section").count()==0
         dashboard = page.locator(".dashboard-overview")
         dashboard.get_by_role("img", name="Bevindingen per ernst").wait_for()
@@ -213,6 +214,7 @@ with sync_playwright() as p:
         storage.get_by_text("The collector could not access a disk or its snapshot.").wait_for()
         storage.get_by_role("img", name="Daily reported storage", exact=False).wait_for()
         storage.get_by_role("img", name="App storage comparison").wait_for()
+        assert storage.get_by_role("cell", name="Onvolledig", exact=True).is_visible()
         storage.get_by_role("button", name="Grafiek vergroten").first.click()
         page.get_by_role("dialog").wait_for()
         page.get_by_role("button", name="Close", exact=True).click()
@@ -298,6 +300,10 @@ with sync_playwright() as p:
         security.locator(".finding-evidence[open]").get_by_text("Detectieregel", exact=True).wait_for()
         security.get_by_role("cell", name="12", exact=True).wait_for()
         security.get_by_text("Kies apps voor de scan", exact=True).click()
+        security.get_by_role("button", name="Selecteer alle scanbare apps").click()
+        assert security.get_by_role("button", name="Scan starten").is_enabled()
+        security.get_by_role("button", name="Scanselectie wissen").click()
+        assert security.get_by_role("button", name="Scan starten").is_disabled()
         security.get_by_role("group", name="Apps voor de scan").get_by_role("checkbox", name="example_app").check()
         security.get_by_role("button", name="Scan starten").click()
         security.get_by_text("Beveiligingsscan bezig…", exact=True).wait_for()
@@ -325,7 +331,7 @@ with sync_playwright() as p:
         security.get_by_role("button", name="Filters wissen").click()
         security.get_by_role("status").get_by_text("3 bevindingen", exact=True).wait_for()
         security.locator(".security-filters .security-app-picker summary").click()
-        security.get_by_role("button", name="Selectie wissen").click()
+        security.get_by_role("button", name="Selectie wissen", exact=True).click()
         assert security.get_by_role("button", name="Exporteren als CSV").is_disabled()
         security.get_by_role("group", name="Apps selecteren").get_by_role("checkbox", name="example_app").check()
         security.get_by_role("checkbox", name="other_app").check()

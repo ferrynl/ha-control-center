@@ -1,5 +1,10 @@
 "use strict";
 
+function statusText(value){
+  if(typeof value!=="string"||!value)return "Niet beschikbaar";
+  return value.replace(/\bpartial\b/gi,"Onvolledig").replaceAll("_"," ");
+}
+
 function element(tag, label) {
   const node = document.createElement(tag);
   if (label !== undefined) node.textContent = label;
@@ -80,7 +85,7 @@ function storageCells(app) {
     formatBytes(app.data_bytes),
     formatBytes(app.config_bytes),
     app.coverage === "partial" ? "≥ " + total : total,
-    app.coverage,
+    statusText(app.coverage),
   ];
 }
 
@@ -135,7 +140,7 @@ async function loadHistory(panel, app) {
     if (panel.firstChild !== heading) return;
     if (!daily.length) panel.replaceChildren(heading, element("p", "No daily measurements yet."));
     else {
-    const note = element("p", "Up to 90 days in UTC. Hollow points show partial measurements.");
+    const note = element("p", "Up to 90 days in UTC. Hollow points show incomplete measurements.");
     const table = makeTable(["Date (UTC)", "Data", "Configuration", "Reported total", "Coverage"]);
     for (const sample of daily.slice().reverse()) {
       addRow(table.rows, [sample.day, ...storageCells(sample)]);
@@ -684,14 +689,14 @@ async function loadBackups(section) {
       ["Newest backup size",formatSize(backups[0].size_mb)]]);
     const filter=element("select");
     filter.setAttribute("aria-label","Filter backup type");
-    for(const [value,label] of [["","All backup types"],...Array.from(new Set(backups.map(row=>row.type)),type=>[type,type])]){
+    for(const [value,label] of [["","All backup types"],...Array.from(new Set(backups.map(row=>row.type)),type=>[type,type==="partial"?"Gedeeltelijke back-up":type])]){
       const option=element("option",label);option.value=value;filter.append(option);
     }
     const output=element("div");
     function render(){
       const selected=backups.filter(row=>!filter.value||row.type===filter.value);
       const table=makeTable(["Backup time","Type","Whole backup size"]);
-      for(const row of selected)addRow(table.rows,[new Date(row.date).toLocaleString(),row.type,formatSize(row.size_mb)]);
+      for(const row of selected)addRow(table.rows,[new Date(row.date).toLocaleString(),row.type==="partial"?"Gedeeltelijke back-up":row.type,formatSize(row.size_mb)]);
       output.replaceChildren(measurementChart("Backup size history",selected.slice().reverse()
         .map(row=>({label:row.date.slice(0,10),size:row.size_mb})),[{key:"size",label:"Whole backup"}],formatSize,"line",true),table.wrapper);
     }
@@ -1154,6 +1159,7 @@ function vulnerabilitySearch(section, appName) {
 const scanFailureLabels={
   timeout:"De scanner heeft de tijdslimiet bereikt",
   scanner_error:"Trivy kon de image niet scannen",
+  docker_image_unavailable:"De worker kon de lokale image niet lezen via Docker",
   report_unavailable:"Scanrapport kon niet worden gelezen",
   invalid_report:"Scanrapport was ongeldig of hoorde bij een andere image",
 };
@@ -1173,7 +1179,20 @@ function securityScanControls(section,refreshFindings,appName){
   choices.setAttribute("role","group");
   choices.setAttribute("aria-label","Apps voor de scan");
   const selected=new Set();
-  picker.append(pickerLabel,choices);
+  const actions=element("div");
+  actions.className="network-controls";
+  for(const [label,checked] of [["Selecteer alle scanbare apps",true],["Scanselectie wissen",false]]){
+    const button=element("button",label);
+    button.type="button";
+    button.addEventListener("click",()=>{
+      for(const box of choices.querySelectorAll("input[type=checkbox]")){
+        box.checked=checked;
+        box.dispatchEvent(new Event("change"));
+      }
+    });
+    actions.append(button);
+  }
+  picker.append(pickerLabel,actions,choices);
   const setup=element("div");
   setup.className="scan-worker-setup";
   setup.hidden=true;
@@ -1443,16 +1462,19 @@ async function loadCveCoverage(panel, appName, selectApp) {
   try {
     const cves=await getJSON("api/security/cves");
     if(!panel.isConnected)return;
-    const scan=makeTable(["App","Scanstatus","Draaiende image","Gedetecteerde pakketten","Kritiek","Hoog","Middel","Laag","Onbekend"]);
+    const scan=makeTable(["App","Scanstatus","Draaiende image","Laatste scanbewijs","Gedetecteerde pakketten","Kritiek","Hoog","Middel","Laag","Onbekend"]);
     const statusLabels={findings:"Bekende CVE’s gemeld",no_findings_reported:"Geen bekende CVE’s gemeld",unscanned:"Nog geen scan",unknown:"Onvolledig"};
     for(const row of cves.apps){
       const unverifiedZero=row.status==="no_findings_reported"&&!row.packages;
       const label=row.reason?(scanFailureLabels[row.reason]||"Scan mislukt"):unverifiedZero?
         (row.packages===0?"Geen pakketten gedetecteerd":"Onbekend · pakketinventaris ontbreekt"):
-        statusLabels[row.status]??row.status;
+        statusLabels[row.status]??statusText(row.status);
       const identity=({identity_mismatch:"Andere image gescand",identity_unavailable:"Image-ID onbekend",
         not_running:"App staat stil",matched:"Gekoppeld",unscanned:"Nog geen scan"})[row.running_identity]??"—";
-      addRow(scan.rows,[appName(row.slug),label,identity,String(row.counts?row.packages??"Onbekend":"—"),
+      const evidence=row.counts&&Number.isFinite(row.sampled_at)?
+        new Date(row.sampled_at*1000).toLocaleString("nl-NL"):"—";
+      const outcome=row.last_failure?"Eerdere scan behouden · "+(scanFailureLabels[row.last_failure]||"Herscan mislukt"):label;
+      addRow(scan.rows,[appName(row.slug),outcome,identity,evidence,String(row.counts?row.packages??"Onbekend":"—"),
         ...["critical","high","medium","low","unknown"].map(key=>String(unverifiedZero?"—":row.counts?.[key]??"—"))]);
     }
     const ranked=cves.apps.filter(row=>row.running_identity==="matched"&&row.counts&&Object.values(row.counts).some(Boolean))
@@ -1499,7 +1521,7 @@ async function loadSecurity(section) {
     const data=await getJSON("api/security");
     section.append(element("p",data.scope));
     const table=makeTable(["Check","Result"]);
-    for(const row of data.checks) addRow(table.rows,[row.key.replaceAll("_"," "),row.status]);
+    for(const row of data.checks) addRow(table.rows,[row.key.replaceAll("_"," "),statusText(row.status)]);
     section.append(table.wrapper);
   } catch {
     section.append(element("p","Runtime security checks unavailable."));
@@ -1514,7 +1536,7 @@ async function loadSecurity(section) {
     if(!section.isConnected||!observations.length)return;
     const table=makeTable(["Observed at","Source version","CVE evidence","Findings","Fixable"]);
     for(const row of observations){
-      addRow(table.rows,[new Date(row.sampled_at*1000).toLocaleString(),row.build.version??"—",row.cve.status.replaceAll("_"," "),String(row.cve.total??"—"),String(row.cve.fixable??"—")]);
+      addRow(table.rows,[new Date(row.sampled_at*1000).toLocaleString(),row.build.version??"—",statusText(row.cve.status),String(row.cve.total??"—"),String(row.cve.fixable??"—")]);
     }
     section.append(element("h3","Imported Security Center observations"),table.wrapper);
   } catch {
@@ -1528,7 +1550,7 @@ async function loadMigration(section) {
     moduleMetrics(section,[["Sources checked",data.sources.length],["Detected sources",data.sources.filter(row=>row.status==="detected").length]]);
     section.append(element("p",data.scope));
     const table=makeTable(["Source app","Detection","Version"]);
-    for(const row of data.sources) addRow(table.rows,[row.source==="bandwidth"?"HA Bandwidth":"Security Center Pro (test)",row.status.replaceAll("_"," "),row.version||"Unknown"]);
+    for(const row of data.sources) addRow(table.rows,[row.source==="bandwidth"?"HA Bandwidth":"Security Center Pro (test)",statusText(row.status),row.version||"Unknown"]);
     section.append(table.wrapper,element("p","Preview one exported backup at a time. No changes are made to the original apps."));
     const source=element("select");
     source.setAttribute("aria-label","Migration source");
@@ -1562,7 +1584,7 @@ async function loadMigration(section) {
         if(!response.ok)throw Error();
         const report=await response.json();
         if(source.value!==selection.source||mode.value!==selection.mode||(selection.mode==="manual"&&slug.value.trim()!==selection.slug)||(selection.mode==="select"&&installed.value!==selection.slug))return;
-        sourceStatus.textContent=report.status+(report.addon?" · "+report.addon.slug:"")+" · "+report.scope;
+        sourceStatus.textContent=statusText(report.status)+(report.addon?" · "+report.addon.slug:"")+" · "+report.scope;
       }catch{sourceStatus.textContent="Source check failed.";}
       finally{check.disabled=false;}
     });
@@ -1646,7 +1668,7 @@ async function loadMigration(section) {
       localTable.rows.replaceChildren();
       for(const key of ["bandwidth","security"]){
         const entry=sources?.[key], state=states[key]||{};
-        addRow(localTable.rows,[key,entry?.status||"unavailable",formatBytes(entry?.bytes??null),state.active?"Imported":state.archived?"Archived":"Not imported"]);
+        addRow(localTable.rows,[key,statusText(entry?.status),formatBytes(entry?.bytes??null),state.active?"Imported":state.archived?"Archived":"Not imported"]);
       }
     }
     renderLocalSources(data.local_sources);
@@ -2077,7 +2099,7 @@ async function loadHealth(section){
   if(!section.isConnected)return;
   const [dns,router,modem]=checks.map(r=>r.status==="fulfilled"?r.value:null);
   const table=makeTable(["Check","Result","Checked at"]);
-  for(const [name,value] of [["NextDNS",dns],["OpenWrt",router],["Zyxel",modem]])addRow(table.rows,[name,value?.status||"Unavailable",value?.checked_at||"Unavailable"]);
+  for(const [name,value] of [["NextDNS",dns],["OpenWrt",router],["Zyxel",modem]])addRow(table.rows,[name,statusText(value?.status),value?.checked_at||"Unavailable"]);
   moduleMetrics(section,[["Collectors reporting",checks.filter(item=>item.value?.status==="reported").length+" / "+checks.length],
     ["NextDNS responses",(dns?.results||[]).length?dns.results.length+" methods":"Unavailable"]]);
   section.append(element("h2","Network health"),table.wrapper);
@@ -2111,7 +2133,7 @@ async function loadIncidents(section){
   const filter=element("select");filter.setAttribute("aria-label","Filter diagnostic status");
   for(const [key,label] of [["all","All"],["attention","Needs attention"]]){const o=element("option",label);o.value=key;filter.append(o);}
   const panel=element("div");
-  function render(){const t=makeTable(["Source","Status","Checked at"]);for(const row of data.entries){if(filter.value==="attention"&&row.status==="reported")continue;addRow(t.rows,[row.source,row.status,row.checked_at||"Unavailable"]);}panel.replaceChildren(t.wrapper);}
+  function render(){const t=makeTable(["Source","Status","Checked at"]);for(const row of data.entries){if(filter.value==="attention"&&row.status==="reported")continue;addRow(t.rows,[row.source,statusText(row.status),row.checked_at||"Unavailable"]);}panel.replaceChildren(t.wrapper);}
   filter.addEventListener("change",render);section.append(filter,panel);render();
   section.append(element("h3","Recent collector status changes"));
   if(!data.history?.samples.length){
@@ -2119,7 +2141,7 @@ async function loadIncidents(section){
     return;
   }
   const history=makeTable(["Source","New status","Observed at"]);
-  for(const row of data.history.samples)addRow(history.rows,[row.source,row.status,new Date(row.checked_at).toLocaleString()]);
+  for(const row of data.history.samples)addRow(history.rows,[row.source,statusText(row.status),new Date(row.checked_at).toLocaleString()]);
   section.append(history.wrapper);
 }
 
@@ -2158,7 +2180,7 @@ document.addEventListener("keydown",event=>{
   }
 });
 function icon(key){const node=element("span",icons[key]||"•");node.className="nav-icon";node.setAttribute("aria-hidden","true");return node;}
-function status(module){const node=element("span",module.status.replaceAll("_"," "));node.className="status";node.dataset.state=module.status;return node;}
+function status(module){const node=element("span",statusText(module.status));node.className="status";node.dataset.state=module.status;return node;}
 function moduleLink(module){const link=element("a");link.href="#"+module.key;link.append(icon(module.key),element("span",module.label));return link;}
 function dashboardOverview(target) {
   const overview=element("div");
@@ -2284,7 +2306,7 @@ function dashboardOverview(target) {
     headline(blocks.incidents,whole.format(pending.length),"Bronnen met een afwijkende status");
     const list=element("ul");
     list.className="dashboard-sources";
-    for(const entry of pending.slice(0,5))list.append(element("li",entry.source+" · "+entry.status.replaceAll("_"," ")));
+    for(const entry of pending.slice(0,5))list.append(element("li",entry.source+" · "+statusText(entry.status)));
     if(pending.length)blocks.incidents.append(list);
   });
   evidence("migration",async()=>{
@@ -2293,7 +2315,7 @@ function dashboardOverview(target) {
     headline(blocks.migration,whole.format(sources.filter(item=>item.status==="detected").length),"Gedetecteerde migratiebronnen");
     const list=element("ul");
     list.className="dashboard-sources";
-    for(const item of sources)list.append(element("li",item.source+" · "+(item.version||item.status)));
+    for(const item of sources)list.append(element("li",item.source+" · "+(item.version||statusText(item.status))));
     if(sources.length)blocks.migration.append(list);
   });
 }

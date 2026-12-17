@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 from control_center.app_database_worker import collect
 from control_center.database_snapshot import read
 from control_center.evidence_io import publish
+from control_center.cve_worker import DockerImageUnavailable, merge_snapshot
 from control_center.cve_worker import collect as scan
 class Tests(unittest.TestCase):
     def test_database_worker(self):
@@ -52,3 +53,28 @@ class Tests(unittest.TestCase):
         self.assertEqual((final["images_done"], final["apps_done"]), (1, 2))
         self.assertEqual([app["cached"] for app in final["apps"]], [False, True])
         self.assertEqual([app["packages"] for app in final["apps"]], [0, 0])
+
+
+    def test_failed_rescan_preserves_fresh_evidence_only_for_the_same_image(self):
+        digest = "sha256:" + "a" * 64
+        with TemporaryDirectory() as directory:
+            output = Path(directory) / "cve.json"
+            old = {"slug": "one", "digest": digest, "status": "completed", "packages": 5}
+            publish(output, {"sampled_at": 200, "apps": [old]})
+            failed = {"slug": "one", "digest": digest, "status": "failed", "reason": "docker_image_unavailable"}
+            current = {"sampled_at": 300, "apps": [failed]}
+            merge_snapshot(output, current, keep_unselected=False)
+            self.assertEqual(current["apps"], [{**old, "sampled_at": 200, "last_failure": failed["reason"]}])
+            for new_stamp, new_digest in ((300, "sha256:" + "b" * 64), (90000, digest)):
+                current = {"sampled_at": new_stamp, "apps": [{**failed, "digest": new_digest}]}
+                merge_snapshot(output, current)
+                self.assertEqual(current["apps"][0]["status"], "failed")
+
+    def test_local_image_access_failure_is_reported_without_raw_docker_errors(self):
+        digest = "sha256:" + "a" * 64
+        def scanner(_):
+            raise DockerImageUnavailable("private Docker response")
+
+        result = scan(lambda _: {"Containers": [{"Names": ["/app_one"], "ImageID": digest}]}, scanner)
+        self.assertEqual(result["apps"][0]["reason"], "docker_image_unavailable")
+        self.assertNotIn("private Docker response", str(result))

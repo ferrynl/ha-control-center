@@ -1,5 +1,6 @@
 """Optional isolated scanner using installed Trivy and explicit Docker image IDs."""
 import argparse
+import http.client
 import json
 import os
 import subprocess
@@ -7,7 +8,7 @@ import tempfile
 import time
 from pathlib import Path
 from . import VERSION
-from .docker_worker import app_slug, collect as docker_inventory, read
+from .docker_worker import DockerConnection, app_slug, collect as docker_inventory, read
 from .cve_trivy import DIGEST, convert
 from .cve_inventory import MAX_SNAPSHOT_BYTES
 from .storage_inventory import valid_slug
@@ -45,9 +46,23 @@ def update_database(cancel=None):
     run_trivy(["trivy", "image", "--download-db-only", "--timeout", "3m", "--quiet"], cancel)
 
 
+class DockerImageUnavailable(OSError):
+    pass
+
+
 def scan(digest, skip_db_update=False, cancel=None):
     if not DIGEST.fullmatch(digest):
         raise ValueError("Invalid image ID")
+    check_cancel(cancel)
+    connection = DockerConnection()
+    try:
+        connection.request("GET", f"/images/{digest}/json")
+        if connection.getresponse().status != 200:
+            raise OSError("Docker image unavailable")
+    except (OSError, http.client.HTTPException) as exc:
+        raise DockerImageUnavailable("Docker image unavailable") from exc
+    finally:
+        connection.close()
     with tempfile.TemporaryDirectory() as work:
         path = Path(work) / "report.json"
         command = ["trivy", "image", "--image-src", "docker", "--scanners", "vuln", "--format", "json",
@@ -104,6 +119,8 @@ def collect(reader=read, scanner=scan, progress=None, prepare=None, *, selected=
                 failures[digest] = "timeout"
             except subprocess.CalledProcessError:
                 failures[digest] = "scanner_error"
+            except DockerImageUnavailable:
+                failures[digest] = "docker_image_unavailable"
             except (OSError, ValueError):
                 failures[digest] = "report_unavailable"
         reason = failures.get(digest)
@@ -131,8 +148,8 @@ def collect(reader=read, scanner=scan, progress=None, prepare=None, *, selected=
     return {"sampled_at": time.time(), "worker_version": VERSION, "apps": rows}
 
 
-def merge_snapshot(output, data):
-    """Retain still-fresh unselected results within the snapshot size limit."""
+def merge_snapshot(output, data, keep_unselected=True):
+    """Keep fresh evidence after a failed rescan of the same image."""
     try:
         with output.open("rb") as stream:
             raw = stream.read(MAX_SNAPSHOT_BYTES + 1)
@@ -145,23 +162,38 @@ def merge_snapshot(output, data):
     except (OSError, ValueError, TypeError, KeyError, RecursionError):
         return
     now = data["sampled_at"]
-    seen = {row["slug"] for row in data["apps"]}
+    indexes = {row["slug"]: index for index, row in enumerate(data["apps"])}
+    seen = set()
     size = len(json.dumps(data))
     for row in previous["apps"][:256]:
         if not isinstance(row, dict):
             continue
         slug = row.get("slug")
         stamp = row.get("sampled_at", saved)
-        if (len(data["apps"]) >= 256 or not valid_slug(slug) or slug in seen
+        if (not valid_slug(slug) or slug in seen
                 or type(stamp) not in (int, float) or not 0 <= now - stamp <= 86400):
             continue
+        index = indexes.get(slug)
+        if index is None and (not keep_unselected or len(data["apps"]) >= 256):
+            continue
         row["sampled_at"] = stamp
-        cost = len(json.dumps(row)) + 2
+        previous_cost = 0
+        if index is not None:
+            current = data["apps"][index]
+            if (current["status"] != "failed" or row.get("status") != "completed"
+                    or row.get("digest") != current["digest"]):
+                continue
+            row["last_failure"] = current["reason"]
+            previous_cost = len(json.dumps(current)) + 2
+        cost = len(json.dumps(row)) + 2 - previous_cost
         if size + cost > MAX_SNAPSHOT_BYTES:
             row.pop("findings", None)
-            cost = len(json.dumps(row)) + 2
+            cost = len(json.dumps(row)) + 2 - previous_cost
         if size + cost <= MAX_SNAPSHOT_BYTES:
-            data["apps"].append(row)
+            if index is None:
+                data["apps"].append(row)
+            else:
+                data["apps"][index] = row
             seen.add(slug)
             size += cost
 
@@ -198,8 +230,7 @@ def main():
             check_cancel(cancel)
             target_count = len(data["apps"])
             if target_count:
-                if selected is not None:
-                    merge_snapshot(output, data)
+                merge_snapshot(output, data, keep_unselected=selected is not None)
                 publish(output, data)
             if not identities_ready or (failed and not succeeded):
                 state = "failed"
