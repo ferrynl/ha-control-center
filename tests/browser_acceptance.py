@@ -213,7 +213,7 @@ with sync_playwright() as p:
         storage.get_by_text("The collector could not access a disk or its snapshot.").wait_for()
         storage.get_by_role("img", name="Daily reported storage", exact=False).wait_for()
         storage.get_by_role("img", name="App storage comparison").wait_for()
-        storage.get_by_role("button", name="Enlarge chart").first.click()
+        storage.get_by_role("button", name="Grafiek vergroten").first.click()
         page.get_by_role("dialog").wait_for()
         page.get_by_role("button", name="Close", exact=True).click()
         assert storage.get_by_role("row", name="First app", exact=False).get_by_text("≥ 2 KiB").is_visible()
