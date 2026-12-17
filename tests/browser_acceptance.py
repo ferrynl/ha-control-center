@@ -16,7 +16,8 @@ def route(request):
             {"key":"bandwidth","label":"Traffic & bandwidth","status":"partial"},
             {"key":"performance","label":"Performance","status":"not_connected"}, {"key":"health","label":"Health center","status":"partial"}, {"key":"incidents","label":"Logs & incidents","status":"partial"}]})
     elif name == "api/network":
-        request.fulfill(json={"scope": "Network sensors", "traffic": [],
+        request.fulfill(json={"scope": "Network sensors", "traffic": [
+            {"period": "day", "source": "openwrt", "rx": 1024, "tx": 128}],
                               "preferences": {"budget": {"source": "host", "warn_percent": 80,
                                                         "reset_day": 1, "scope": "Preference"},
                                               "pending_preferences": []}})
@@ -120,6 +121,7 @@ def route(request):
         selected = query["date"][0]
         bucket = selected + "T02" if query["period"][0] == "day" else selected
         apps = query["kind"] == ["app"]
+        devices = query["kind"] == ["device"]
         app_selected = query.get("source") == ["example_app"]
         next_page = query.get("page") == ["2"]
         destinations = [{"ip": "192.0.2.1", "domain": "example.test", "protocol": "TCP", "port": 443,
@@ -130,8 +132,10 @@ def route(request):
                              "domain": "second.example" if next_page else "first.example"}]
         request.fulfill(json={"status": "reported", "start": selected, "end": selected,
             "first": selected + "T00",
-            "rows": [{"source": "example_app" if apps else "eth0", "label": "Example app" if apps else "Host",
-                      "rx": 0, "tx": 128}],
+            "rows": ([{"source": "device_1", "label": "Living room", "rx": 32, "tx": 12},
+                      {"source": "device_2", "label": "Office", "rx": 0, "tx": 0}] if devices else
+                     [{"source": "example_app" if apps else "eth0", "label": "Example app" if apps else "Host",
+                       "rx": 0, "tx": 128}]),
             "buckets": [{"bucket": bucket, "rx": 2 if app_selected else 0, "tx": 8 if app_selected else 128}],
             "destinations_status": "reported", "destinations": destinations,
             "destinations_limited": app_selected and not next_page})
@@ -262,7 +266,16 @@ with sync_playwright() as p:
         assert storage.count() == 0
         navigate("network")
         assert page.locator("#module-network > .status[data-state=unavailable]").is_visible()
-        page.get_by_role("heading", name="Direct OpenWrt WAN").wait_for()
+        page.get_by_role("heading", name="OpenWrt-router").wait_for()
+        page.get_by_role("img", name="Download en upload per meetbron").wait_for()
+        page.get_by_label("Periode WAN-verkeer").select_option("week")
+        page.get_by_text("Geen WAN-metingen voor deze periode.").wait_for()
+        page.get_by_role("cell", name="Living room").wait_for()
+        page.get_by_label("Apparaten zoeken").fill("device_2")
+        page.get_by_role("cell", name="Office").wait_for()
+        assert page.get_by_role("cell", name="Living room").count() == 0
+        assert page.locator(".connection-settings").count() == 0
+        page.locator("#module-network").get_by_role("link", name="Netwerkinstellingen").click()
         page.get_by_text("NextDNS settings unavailable.").wait_for()
         modem = page.locator(".connection-settings").filter(has_text="Modem instellen")
         modem.locator("summary").click()

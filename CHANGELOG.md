@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Rework Network & devices with collector status, WAN period totals, interactive DNS charts and a searchable daily device traffic table backed by HA Bandwidth.
+- Move OpenWrt, modem and NextDNS controls to the dedicated Network settings page. [#79](https://github.com/ferrynl/ha-control-center/issues/79)
+
 ## Supervisor-managed CVE worker 0.2.0-beta.31
 
 - The app-store worker provides a private writable home for Trivy after privilege drop, fixing the startup failure when Trivy accessed modules under `/root`. The Home Control Center web app remains at beta 30. [Catalog change](https://github.com/ferrynl/ha-apps/pull/143) [#77](https://github.com/ferrynl/ha-control-center/issues/77)

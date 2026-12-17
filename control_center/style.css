@@ -187,3 +187,35 @@ main{padding:24px clamp(16px,3vw,40px);min-width:0;width:100%}.page-header{displ
 
 .security-page [hidden], .scan-worker-setup[hidden]{display:none}
 .scan-worker-setup{border:1px solid var(--border);border-radius:8px;padding:12px;margin-block:10px}
+
+#module-network {
+  display: grid;
+  gap: 16px;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+#module-network > .status { justify-self: start; }
+.network-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 275px), 1fr));
+  gap: 16px;
+}
+.network-panel {
+  min-width: 0;
+  padding: clamp(14px, 2vw, 24px);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.network-summary .network-panel { border-top: 3px solid var(--accent); }
+.network-summary h2 { font-size: 1.05rem; }
+.network-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.network-controls > * { max-width: 100%; }
+.network-controls a {
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+#module-network-settings .network-panel { margin-top: 16px; }

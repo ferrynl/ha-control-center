@@ -383,8 +383,7 @@ async function loadBandwidth(section, {summary=false}={}) {
   section.append(tabs,toolbar,state,output);
 
   let period="day", kind="host", source="", generation=0, compareSource="host", destinationPage=1;
-  const livePath=getJSON("api/bandwidth/source").then(data=>
-    /^\/api\/hassio_ingress\/[A-Za-z0-9_-]{16,128}$/.test(data?.path||"")?data.path:null).catch(()=>null);
+  const livePath=bandwidthIngress();
   const liveTotals=getJSON("api/bandwidth").catch(()=>null);
   function options(target,list,choose,selected){
     for(const [key,label] of list){
@@ -1822,57 +1821,204 @@ async function connectionEditor(section,kind,title){
   settings.append(form);
 }
 
-async function loadNetwork(section){
-  connectionEditor(section,"router","OpenWrt-router instellen");
-  connectionEditor(section,"modem","Modem instellen");
-  try{
-    const data=await getJSON("api/network").catch(()=>({scope:"Network totals unavailable.",traffic:[]}));
-    section.append(element("p",data.scope));
-    const table=makeTable(["Source","Period","Download","Upload"]);
-    for(const row of data.traffic)addRow(table.rows,[row.source==="openwrt"?"OpenWrt":"Upstream modem",row.period,formatBytes(row.rx),formatBytes(row.tx)]);
-    section.append(table.wrapper);
-    const prefs=data.preferences;
-    if(prefs?.budget){
-    section.append(element("p","Budget display source: "+prefs.budget.source+" · Warning preference: "+prefs.budget.warn_percent+"% · Reset day: "+prefs.budget.reset_day));
-    section.append(element("p",prefs.budget.scope),element("p","Pending legacy preferences: "+(prefs.pending_preferences?.length??0)));
-    }
-    const dns=await getJSON("api/network/dns").catch(()=>({status:"unavailable",results:[]}));
-    section.append(element("h3","NextDNS direct checks"),element("p",dns.status.replaceAll("_"," ")));
-    const dnsTable=makeTable(["Method","Replies","Average","Jitter"]);
-    for(const row of dns.results)addRow(dnsTable.rows,[row.method,String(row.received??"—")+" / "+String(row.sent??"—"),row.avg_ms==null?"Unavailable":row.avg_ms+" ms",row.jitter_ms==null?"Unavailable":row.jitter_ms+" ms"]);
-    section.append(measurementChart("NextDNS latency and jitter",dns.results.map(r=>({...r,label:r.method})),[{key:"avg_ms",label:"Latency"},{key:"jitter_ms",label:"Jitter"}],v=>v.toFixed(1)+" ms"),dnsTable.wrapper);
-    const config=await getJSON("api/network/dns/settings").catch(()=>null);
-    if(config){
-    const profile=element("input");profile.type="password";profile.placeholder="NextDNS profile ID";profile.setAttribute("aria-label","NextDNS profile ID");
-    const primary=element("input");primary.value=config.ipv4_primary||"";primary.placeholder="Primary IPv4";primary.setAttribute("aria-label","Primary IPv4");
-    const secondary=element("input");secondary.value=config.ipv4_secondary||"";secondary.placeholder="Secondary IPv4";secondary.setAttribute("aria-label","Secondary IPv4");
-    const save=element("button","Save NextDNS settings"),disable=element("button","Disable NextDNS checks"),message=element("p",config.configured?"Configured; enter profile again to change settings.":"Not configured");
-    save.type=disable.type="button";
-    async function update(enabled){
-      if(enabled&&!profile.value){message.textContent="Enter profile ID.";return;}
-      if(!enabled&&!window.confirm("Disable direct NextDNS probes?"))return;
-      save.disabled=disable.disabled=true;
-      try{
-        const response=await fetch("api/network/dns/settings",{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":"dns-save"},body:JSON.stringify({profile:enabled?profile.value:"",ipv4_primary:primary.value,ipv4_secondary:secondary.value})});
-        if(!response.ok)throw Error();
-        message.textContent="Saved. Measurement refresh within the normal five-minute interval.";
-      }catch{message.textContent="Invalid settings or save failed.";}
-      finally{profile.value="";save.disabled=disable.disabled=false;}
-    }
-    save.addEventListener("click",()=>update(true));disable.addEventListener("click",()=>update(false));
-    section.append(profile,primary,secondary,save,disable,message);
-    }else section.append(element("p","NextDNS settings unavailable."));
-    const router=await getJSON("api/network/router").catch(()=>({status:"unavailable"}));
-    section.append(element("h3","Direct OpenWrt WAN"),element("p",router.status.replaceAll("_"," ")));
-    if(router.status==="reported")section.append(element("p",router.scope+" · RX "+formatBytes(router.rx)+" · TX "+formatBytes(router.tx)));
-    const modem=await getJSON("api/network/zyxel").catch(()=>({status:"unavailable"}));
-    section.append(element("h3","Direct Zyxel WAN"),element("p",modem.status.replaceAll("_"," ")));
-    const modemTable=makeTable(["Interface","Download counter","Upload counter"]);
-    for(const row of modem.interfaces||[])addRow(modemTable.rows,[row.name,formatBytes(row.rx),formatBytes(row.tx)]);
-    section.append(modemTable.wrapper);
-  }catch{section.append(element("p","Network measurements unavailable."));}
+function bandwidthIngress(){
+  return getJSON("api/bandwidth/source").then(data=>
+    /^\/api\/hassio_ingress\/[A-Za-z0-9_-]{16,128}$/.test(data?.path||"")?data.path:null).catch(()=>null);
 }
 
+function networkLink(label, route){
+  const link=element("a",label);
+  link.href="#"+route;
+  return link;
+}
+
+function networkPanel(parent,title){
+  const panel=element("article");
+  panel.className="network-panel";
+  panel.append(element("h2",title));
+  parent.append(panel);
+  return panel;
+}
+
+async function loadNetworkSettings(section){
+  section.append(networkLink("Terug naar Network & devices","network"));
+  connectionEditor(section,"router","OpenWrt-router instellen");
+  connectionEditor(section,"modem","Modem instellen");
+  const panel=networkPanel(section,"NextDNS instellen");
+  getJSON("api/network").then(({preferences})=>{
+    if(!section.isConnected||!preferences?.budget)return;
+    const budget=preferences.budget;
+    const saved=networkPanel(section,"Opgeslagen verkeersvoorkeuren");
+    saved.append(element("p","Budgetbron "+budget.source+" · Waarschuwing "+budget.warn_percent+"% · Resetdag "+budget.reset_day),
+      element("p",budget.scope),element("p","Openstaande migratievoorkeuren "+(preferences.pending_preferences?.length??0)));
+  }).catch(()=>{});
+
+  const config=await getJSON("api/network/dns/settings").catch(()=>null);
+  if(!panel.isConnected)return;
+  if(!config){
+    panel.append(element("p","NextDNS settings unavailable."));
+    return;
+  }
+  const profile=element("input");profile.type="password";profile.placeholder="NextDNS profile ID";profile.setAttribute("aria-label","NextDNS profile ID");
+  const primary=element("input");primary.value=config.ipv4_primary||"";primary.placeholder="Primary IPv4";primary.setAttribute("aria-label","Primary IPv4");
+  const secondary=element("input");secondary.value=config.ipv4_secondary||"";secondary.placeholder="Secondary IPv4";secondary.setAttribute("aria-label","Secondary IPv4");
+  const save=element("button","Save NextDNS settings"),disable=element("button","Disable NextDNS checks"),message=element("p",config.configured?"Configured; enter profile again to change settings.":"Not configured");
+  save.type=disable.type="button";
+  async function update(enabled){
+    if(enabled&&!profile.value){message.textContent="Enter profile ID.";return;}
+    if(!enabled&&!window.confirm("Disable direct NextDNS probes?"))return;
+    save.disabled=disable.disabled=true;
+    try{
+      const response=await fetch("api/network/dns/settings",{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":"dns-save"},body:JSON.stringify({profile:enabled?profile.value:"",ipv4_primary:primary.value,ipv4_secondary:secondary.value})});
+      if(!response.ok)throw Error();
+      message.textContent="Saved. Measurement refresh within the normal five-minute interval.";
+    }catch{message.textContent="Invalid settings or save failed.";}
+    finally{profile.value="";save.disabled=disable.disabled=false;}
+  }
+  save.addEventListener("click",()=>update(true));disable.addEventListener("click",()=>update(false));
+  const fields=element("div");
+  fields.append(profile,primary,secondary);
+  const actions=element("div");
+  actions.append(save,disable);
+  const form=element("div");
+  form.className="connection-form";
+  message.setAttribute("role","status");
+  form.append(fields,actions,message);
+  panel.append(form);
+}
+
+async function loadNetworkDevices(panel){
+  const controls=element("div");
+  controls.className="network-controls";
+  const date=element("input");
+  date.type="date";date.value=trafficDate();date.setAttribute("aria-label","Datum apparaatverkeer");
+  const filter=element("input");
+  filter.type="search";filter.placeholder="Zoek op naam of netwerk-ID";
+  filter.setAttribute("aria-label","Apparaten zoeken");
+  const sort=element("select");
+  sort.setAttribute("aria-label","Apparaten sorteren");
+  for(const [value,label] of [["traffic","Meeste verkeer"],["name","Naam A–Z"]]){
+    const choice=element("option",label);choice.value=value;sort.append(choice);
+  }
+  controls.append(date,filter,sort);
+  const state=element("p");
+  state.setAttribute("role","status");
+  const output=element("div");
+  panel.append(controls,state,output);
+  const ingress=bandwidthIngress();
+  let generation=0, rows=[], source="";
+  function render(){
+    output.replaceChildren();
+    const query=filter.value.trim().toLocaleLowerCase();
+    const visible=rows.filter(row=>[row.label,row.source].some(value=>String(value??"").toLocaleLowerCase().includes(query)));
+    if(sort.value==="name")visible.sort((a,b)=>String(a.label||a.source).localeCompare(String(b.label||b.source)));
+    else visible.sort((a,b)=>(b.rx??0)+(b.tx??0)-(a.rx??0)-(a.tx??0));
+    if(!rows.length)return;
+    state.textContent=visible.length+" van "+rows.length+" waargenomen apparaten · "+source;
+    if(!visible.length){output.append(element("p","Geen apparaten gevonden met dit filter."));return;}
+    const table=makeTable(["Apparaat","Netwerk-ID","Download","Upload","Totaal"]);
+    for(const row of visible)addRow(table.rows,[row.label||row.source,row.source,trafficBytes(row.rx),trafficBytes(row.tx),
+      trafficBytes(Number.isFinite(row.rx)&&Number.isFinite(row.tx)?row.rx+row.tx:null)]);
+    output.append(table.wrapper);
+  }
+  async function load(){
+    const current=++generation;
+    rows=[];output.replaceChildren();
+    if(!date.value){state.textContent="Kies een datum.";return;}
+    state.textContent="Apparaatverkeer laden…";
+    const params=new URLSearchParams({kind:"device",period:"day",date:date.value});
+    const path=await ingress;
+    if(!panel.isConnected||current!==generation)return;
+    let live=null;
+    if(path){
+      try{
+        const response=await fetch(path+"/api/traffic?"+params,{cache:"no-store",credentials:"same-origin",redirect:"error",signal:AbortSignal.timeout(6000)});
+        if(response.ok)live=await response.json();
+      }catch{}
+    }
+    const stored=live?.rows?.length?null:await getJSON("api/bandwidth/report?"+params).catch(()=>null);
+    if(!panel.isConnected||current!==generation)return;
+    const report=live?.rows?.length?live:stored?.status==="reported"?stored:live;
+    rows=Array.isArray(report?.rows)?report.rows:[];
+    source=report===live?"HA Bandwidth live":"Geïmporteerde historie";
+    if(!rows.length){
+      state.textContent=report?"Geen apparaatverkeer waargenomen op deze datum.":"Apparaatverkeer is niet beschikbaar. Verbind HA Bandwidth of importeer de historie.";
+      return;
+    }
+    render();
+  }
+  filter.addEventListener("input",render);
+  sort.addEventListener("change",render);
+  date.addEventListener("change",load);
+  await load();
+}
+
+async function loadNetwork(section){
+  const links=element("div");
+  links.className="network-controls";
+  links.append(networkLink("Netwerkinstellingen","network-settings"),networkLink("Netwerkgezondheid","health"));
+  section.append(links);
+  const summary=element("div");
+  summary.className="network-summary";
+  section.append(summary);
+  const traffic=networkPanel(section,"WAN-verkeer");
+  const devices=networkPanel(section,"Waargenomen apparaten");
+  devices.append(element("p","Apparaten met gemeten verkeer op de gekozen datum."));
+  loadNetworkDevices(devices);
+  const diagnostics=networkPanel(section,"DNS-metingen");
+  const loading=element("p","Netwerkmetingen laden…");
+  loading.setAttribute("role","status");
+  summary.append(loading);
+  const [data,router,modem,dns]=await Promise.all(
+    ["api/network","api/network/router","api/network/zyxel","api/network/dns"].map(path=>getJSON(path).catch(()=>null))
+  );
+  if(!section.isConnected)return;
+  loading.remove();
+  for(const [label,value] of [["OpenWrt-router",router],["Modem",modem],["NextDNS",dns]]){
+    const card=networkPanel(summary,label);
+    const labels={reported:"Metingen beschikbaar",partial:"Gedeeltelijke metingen",not_configured:"Niet ingesteld",
+      invalid_configuration:"Configuratie ongeldig",not_connected:"Niet verbonden",dependency_missing:"Afhankelijkheid ontbreekt"};
+    const indicator=status({status:value?.status||"unavailable"});
+    indicator.textContent=labels[value?.status]||"Niet beschikbaar";
+    card.append(indicator);
+    const timestamp=Date.parse(value?.checked_at);
+    if(Number.isFinite(timestamp))card.append(element("p","Gemeten op "+new Date(timestamp).toLocaleString()));
+    if(label==="OpenWrt-router"&&value?.status==="reported"){
+      card.append(element("p","Cumulatieve WAN-tellers"),element("p","Download "+trafficBytes(value.rx)+" · Upload "+trafficBytes(value.tx)));
+    }
+    if(label==="Modem"&&value?.interfaces?.length){
+      card.append(element("p","Cumulatieve tellers per interface"));
+      const table=makeTable(["Interface","Download","Upload"]);
+      for(const row of value.interfaces)addRow(table.rows,[row.name,trafficBytes(row.rx),trafficBytes(row.tx)]);
+      card.append(table.wrapper);
+    }
+  }
+  const periods=element("select");
+  periods.setAttribute("aria-label","Periode WAN-verkeer");
+  for(const [key,label] of trafficPeriods){
+    const option=element("option",label);option.value=key;periods.append(option);
+  }
+  const totals=element("div");
+  traffic.append(element("p","Periodetotalen uit HA Bandwidth per meetbron."),periods,totals);
+  function showTraffic(){
+    const rows=(data?.traffic||[]).filter(row=>row.period===periods.value&&(Number.isFinite(row.rx)||Number.isFinite(row.tx)))
+      .map(row=>({...row,label:row.source==="openwrt"?"OpenWrt":"Upstreammodem"}));
+    totals.replaceChildren();
+    if(!rows.length){totals.append(element("p","Geen WAN-metingen voor deze periode."));return;}
+    const table=makeTable(["Meetbron","Download","Upload"]);
+    for(const row of rows)addRow(table.rows,[row.label,trafficBytes(row.rx),trafficBytes(row.tx)]);
+    totals.append(measurementChart("Download en upload per meetbron",rows,[{key:"rx",label:"Download"},{key:"tx",label:"Upload"}],trafficBytes,"bar",true),table.wrapper);
+  }
+  periods.addEventListener("change",showTraffic);
+  showTraffic();
+  const results=dns?.results||[];
+  if(!results.length){diagnostics.append(element("p","Geen DNS-metingen beschikbaar."));return;}
+  const table=makeTable(["Methode","Antwoorden","Gemiddelde","Jitter"]);
+  const milliseconds=value=>Number.isFinite(value)?trafficNumber.format(value)+" ms":"—";
+  for(const row of results)addRow(table.rows,[row.method,String(row.received??"—")+" / "+String(row.sent??"—"),milliseconds(row.avg_ms),milliseconds(row.jitter_ms)]);
+  diagnostics.append(measurementChart("NextDNS-latentie en jitter",results.map(row=>({...row,label:row.method})),
+    [{key:"avg_ms",label:"Latentie"},{key:"jitter_ms",label:"Jitter"}],milliseconds,"bar",true),table.wrapper);
+}
 
 async function loadHealth(section){
   const checks=await Promise.allSettled(["api/network/dns","api/network/router","api/network/zyxel"].map(getJSON));
@@ -1898,7 +2044,7 @@ async function loadHealth(section){
     });
     section.append(measurementChart("NextDNS HTTPS history",points,[{key:"avg_ms",label:"Latency"},{key:"jitter_ms",label:"Jitter"}],v=>v.toFixed(1)+" ms","line"));
   }
-  const link=element("a","Configure NextDNS in Network");link.href="#network";section.append(link);
+  section.append(networkLink("NextDNS instellen","network-settings"));
 }
 async function loadIncidents(section){
   const data=await getJSON("api/incidents").catch(()=>null);
@@ -1920,8 +2066,9 @@ async function loadIncidents(section){
   section.append(history.wrapper);
 }
 
-const icons = {dashboard:"▦",network:"◎",bandwidth:"⇅",security:"◇",performance:"↗",storage:"▤",backups:"◫",health:"♡",incidents:"≡",migration:"⚙"};
-const loaders = {health:loadHealth,incidents:loadIncidents,network:loadNetwork,migration:loadMigration,performance:loadPerformance,security:loadSecurity,bandwidth:loadBandwidth,backups:loadBackups,storage:section=>{loadStorage(section);loadSmart(section);}};
+const icons = {dashboard:"▦",network:"◎","network-settings":"⚙",bandwidth:"⇅",security:"◇",performance:"↗",storage:"▤",backups:"◫",health:"♡",incidents:"≡",migration:"⚙"};
+const networkSettingsPage={key:"network-settings",label:"Instellingen · Netwerk"};
+const loaders = {health:loadHealth,incidents:loadIncidents,network:loadNetwork,"network-settings":loadNetworkSettings,migration:loadMigration,performance:loadPerformance,security:loadSecurity,bandwidth:loadBandwidth,backups:loadBackups,storage:section=>{loadStorage(section);loadSmart(section);}};
 let inventory = [], active = "", routeGeneration = 0;
 const sidebar = document.getElementById("sidebar");
 const toggle = document.getElementById("menu-toggle");
@@ -2085,7 +2232,7 @@ function dashboardOverview(target) {
 }
 function renderPage(force=false){
   const key=location.hash.slice(1).replace(/^module-/,"");
-  const selected=inventory.find(item=>item.key===key);
+  const selected=key===networkSettingsPage.key?networkSettingsPage:inventory.find(item=>item.key===key);
   const next=selected?.key||"dashboard";
   if(!force&&active===next)return;
   active=next;++routeGeneration;
@@ -2101,7 +2248,8 @@ function renderPage(force=false){
     target.append(grid);
   }else{
     const section=element("section");section.id="module-"+selected.key;
-    section.append(status(selected));target.append(section);
+    if(selected.status)section.append(status(selected));
+    target.append(section);
     if(loaders[next])loaders[next](section);
     else section.append(element("p","This module is not connected yet."));
     if(next==="performance")loadImport(target);
@@ -2113,7 +2261,7 @@ async function load(){
   try{
     const data=await getJSON("api/overview");inventory=data.modules;
     document.getElementById("version").textContent=data.version;
-    const nav=document.getElementById("navigation");nav.replaceChildren(moduleLink({key:"dashboard",label:"Dashboard"}),...inventory.map(moduleLink));
+    const nav=document.getElementById("navigation");nav.replaceChildren(moduleLink({key:"dashboard",label:"Dashboard"}),...inventory.map(moduleLink),moduleLink(networkSettingsPage));
     renderPage(true);
   }catch{target.textContent="Module inventory unavailable";}
 }
