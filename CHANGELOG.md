@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.0-beta.28](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.28)
+
+- Document app-store installation and Supervisor updates for the companion CVE worker. [#69](https://github.com/ferrynl/ha-control-center/issues/69)
+- Show the detected package and installed version in every finding's evidence. Label file and line as scanner-reported detection evidence and link supported GitHub advisories. [#70](https://github.com/ferrynl/ha-control-center/issues/70)
+
 ## [0.2.0-beta.27](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.27)
 
 - Keep a timestamped log of scan phases, app starts and outcomes, even when a scan finishes between browser updates. Report the failed app and failure category. [#61](https://github.com/ferrynl/ha-control-center/issues/61)

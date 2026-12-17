@@ -972,14 +972,18 @@ function vulnerabilitySearch(section, appName) {
     const coverageNote=data.coverage.some(row=>!row.details_available)?" · Details voor "+available+" van "+data.coverage.length+" apps.":"";
     status.textContent=(data.total===0?"Geen bevindingen voor deze filters.":data.total+" "+(data.total===1?"bevinding":"bevindingen"))+coverageNote;
     if(!data.findings.length)return;
-    const table=makeTable(["Advies-ID en titel","Ernst","App","Scanbewijs","Pakket","Geïnstalleerd","Fixversie","Bestand","Regel"]);
+    const table=makeTable(["Advies-ID en titel","Ernst","App","Scanbewijs","Pakket","Geïnstalleerd","Fixversie","Detectiebestand","Regel"]);
     table.wrapper.tabIndex=0;
     table.wrapper.setAttribute("aria-label","Gevonden kwetsbaarheden");
     for(const row of data.findings){
       const advisory=element("span");
-      if(/^CVE-[0-9]{4}-[0-9]{4,}$/i.test(row.id)){
+      const advisoryUrl=/^CVE-[0-9]{4}-[0-9]{4,}$/i.test(row.id)?
+        "https://nvd.nist.gov/vuln/detail/"+row.id.toUpperCase():
+        /^GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}$/i.test(row.id)?
+          "https://github.com/advisories/"+row.id:"";
+      if(advisoryUrl){
         const link=element("a",row.id);
-        link.href="https://nvd.nist.gov/vuln/detail/"+row.id.toUpperCase();
+        link.href=advisoryUrl;
         link.target="_blank";
         link.rel="noopener noreferrer";
         advisory.append(link);
@@ -995,7 +999,9 @@ function vulnerabilitySearch(section, appName) {
       proof.className="finding-evidence";
       proof.append(element("summary","Bewijs bekijken"));
       const facts=element("dl");
-      for(const [label,value] of [["Scandoel",row.target],["Pakket-ID",row.package_id],["PURL",row.purl],
+      for(const [label,value] of [["Advies",row.id],["Aangetroffen pakket",row.package],
+        ["Geïnstalleerde versie",row.installed],["Detectiebestand",row.file],["Detectieregel",row.line],
+        ["Scandoel",row.target],["Pakket-ID",row.package_id],["PURL",row.purl],
         ["Adviesbron",row.source],["Imagelaag",row.layer],["Gescande image",row.scanned_digest]]){
         if(value)facts.append(element("dt",label),element("dd",value));
       }
@@ -1005,8 +1011,12 @@ function vulnerabilitySearch(section, appName) {
         for(const file of row.package_files)paths.append(element("li",file));
         proof.append(element("p","Bestanden in het aangetroffen pakket"),paths);
       }
-      if(!row.file)proof.append(element("p","Deze melding is gekoppeld aan de aangetroffen pakketversie. Trivy gaf geen bronlocatie voor de kwetsbaarheid."));
-      addRow(table.rows,[advisory,badge,appButton,proof,row.package||"—",row.installed||"—",row.fixed||"Geen fix gemeld",row.file||"—",row.line?String(row.line):"—"]);
+      const locationNote=row.line?
+        "Dit is de detectielocatie van de afhankelijkheid. Raadpleeg het advies voor de kwetsbare code.":
+        row.file?"Trivy herkende het pakket in dit bestand en gaf geen regelnummer.":
+        "Trivy koppelde dit advies aan de aangetroffen pakketversie. Voor deze match is geen bestand of regel gerapporteerd.";
+      proof.append(element("p",locationNote));
+      addRow(table.rows,[advisory,badge,appButton,proof,row.package||"—",row.installed||"—",row.fixed||"Geen fix gemeld",row.file||"Pakketversie",row.line?String(row.line):"—"]);
     }
     result.append(table.wrapper);
   }
@@ -1249,7 +1259,7 @@ function securityScanControls(section,refreshFindings,appName){
     partial:"Beveiligingsscan voltooid. Een deel van de apps kon niet worden gescand.",
     failed:"Beveiligingsscan mislukt. Controleer de scanworker.",
     no_apps:"Geen scanbare Home Assistant-apps gevonden in de Docker-inventaris.",
-    unavailable:"Scan starten is niet beschikbaar. Start de CVE-worker met --control.",
+    unavailable:"Scanworker niet bereikbaar. Installeer of start Control Center CVE Worker via de Home Assistant-appwinkel.",
   };
   function render(data){
     start.disabled=busy||!["idle","completed","partial","failed","no_apps"].includes(data.state);
