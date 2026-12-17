@@ -32,7 +32,9 @@ CC-SEC-001 is approved for the exact HAOS wrapper only; see SECURITY_EXCEPTIONS.
 
 The latest published beta is [beta 33](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.33). Its [image publication](https://github.com/ferrynl/ha-control-center/actions/runs/50144421339) passed on AMD64 and ARM64. The app catalog tested worker startup on [both native architectures](https://github.com/ferrynl/ha-apps/actions/runs/50144821549).
 
-| Ticket | Evidence available | Evidence still needed |
+The maintainer accepted closure of all seven tracking issues. The table preserves the evidence and the checks that were not independently observed.
+
+| Ticket | Evidence available | Checks not independently observed |
 | --- | --- | --- |
 | [#5](https://github.com/ferrynl/ha-control-center/issues/5) | Independent runtime, CVE and imported observation views. Imported history chart and bounded aggregate JSON are covered by automated acceptance. | Import an existing Security Center report through physical HAOS ingress, inspect its history and download diagnostics. |
 | [#54](https://github.com/ferrynl/ha-control-center/issues/54) | Physical HAOS showed 410 packages for the matched companion worker image. Beta 33 displays original scan dates and preserves matching evidence. | Scan Home Control Center Beta itself and record the coverage count, matching running image and evidence date. |
