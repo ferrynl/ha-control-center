@@ -374,6 +374,31 @@ class Handler(BaseHTTPRequestHandler):
                 read_cves(os.environ.get("CC_CVE_SNAPSHOT")), read_docker(os.environ.get("CC_DOCKER_SNAPSHOT"))
             ))
             kind = "application/json"
+        elif path == "/api/security/diagnostics.json":
+            runtime = runtime_security()
+            scan = correlate(
+                read_cves(os.environ.get("CC_CVE_SNAPSHOT")),
+                read_docker(os.environ.get("CC_DOCKER_SNAPSHOT")),
+            )
+            matched = [row for row in scan["apps"]
+                       if row.get("running_identity") == "matched" and row.get("counts") is not None]
+            body = self.encode_json({
+                "schema_version": 1,
+                "control_center_version": VERSION,
+                "runtime": runtime,
+                "scan_coverage": {
+                    "status": scan["status"],
+                    "snapshot_at": scan.get("sampled_at"),
+                    "worker_version": scan.get("worker_version"),
+                    "apps_in_inventory": len(scan["apps"]),
+                    "apps_with_matched_evidence": len(matched),
+                    "apps_with_package_inventory": sum(bool(row.get("packages")) for row in matched),
+                    "matched_findings_by_severity": {
+                        key: sum(row["counts"][key] for row in matched) for key in SEVERITIES
+                    } if matched else None,
+                },
+            })
+            kind = "application/json"
         elif path == "/api/security":
             body = self.encode_json(runtime_security())
             kind = "application/json"
@@ -471,6 +496,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.send_response(200)
         self.send_header("Content-Type", kind + "; charset=utf-8")
+        if path == "/api/security/diagnostics.json":
+            self.send_header("Content-Disposition", 'attachment; filename="control-center-security-diagnostics.json"')
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")

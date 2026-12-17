@@ -110,7 +110,9 @@ def route(request):
         request.fulfill(json={"status": "reported",
             "bandwidth": [{"hour": "2026-10-25T02", "kind": "host", "source": "eth0",
                            "label": "Host", "rx": 0, "tx": 128}],
-            "performance": [{"sampled_at": 1797148800, "cpu": 0, "ram": None, "swap": 3}]})
+            "performance": [{"sampled_at": 1797148800, "cpu": 0, "ram": None, "swap": 3}],
+            "security_observations": [{"sampled_at": 1797148800, "build": {"version": "0.2.0-beta.6"},
+                                      "cve": {"status": "matched_build", "total": 3, "fixable": 1}}]})
     elif name == "api/bandwidth/source":
         request.fulfill(json={"path": "/api/hassio_ingress/abc123abc123abc123"})
     elif name.startswith("api/hassio_ingress/abc123abc123abc123/api/ipinfo?"):
@@ -292,6 +294,8 @@ with sync_playwright() as p:
         page.get_by_role("heading", name="Central CVE inventory").wait_for()
         page.get_by_text("Runtime security checks unavailable.").wait_for()
         security = page.locator("#module-security")
+        security.get_by_role("img", name="Geïmporteerde beveiligingshistorie").wait_for()
+        assert security.get_by_role("link", name="Beveiligingsdiagnostiek downloaden").get_attribute("href") == "api/security/diagnostics.json"
         security.get_by_role("columnheader", name="Detectiebestand", exact=True).wait_for()
         security.get_by_role("cell", name="requirements.txt", exact=True).wait_for()
         security.get_by_text("Bewijs bekijken", exact=True).first.click()

@@ -2,6 +2,8 @@
 
 ## Current beta
 
+Beta 34 adds the imported security history chart, aggregate diagnostics download and a CI coverage floor. [#86](https://github.com/ferrynl/ha-control-center/pull/86)
+
 Beta 33 improves status labels, per-app scan evidence, scan selection and failed-rescan diagnostics. [#84](https://github.com/ferrynl/ha-control-center/issues/84) tracks the release. Physical validation for the running web image, selected scans and the previously failing apps stays tracked in [#54](https://github.com/ferrynl/ha-control-center/issues/54), [#74](https://github.com/ferrynl/ha-control-center/issues/74) and [#77](https://github.com/ferrynl/ha-control-center/issues/77). See the [changelog](CHANGELOG.md) for all shipped details.
 
 ## Open work
@@ -17,6 +19,8 @@ Validate the upgrade and retained history on physical Home Assistant OS first. T
 - [ ] [#56 Verify OpenWrt and modem settings on physical HAOS](https://github.com/ferrynl/ha-control-center/issues/56)
 
 ### Security and release quality
+
+See the [acceptance record](HAOS_RELEASE_CHECKLIST.md#security-and-release-quality) for published evidence and remaining on-device or repository-owner checks.
 
 - [ ] [#5 [Integration] Security Center Pro and Core module](https://github.com/ferrynl/ha-control-center/issues/5)
 - [ ] [#54 Verify scan evidence and running-image coverage on HAOS](https://github.com/ferrynl/ha-control-center/issues/54)

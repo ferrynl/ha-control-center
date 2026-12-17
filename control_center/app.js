@@ -1517,18 +1517,20 @@ async function loadSecurity(section) {
     loadCveCoverage(coverage,appName,findings.select);
   }
   securityScanControls(section,refreshSecurity,appName);
-  try {
-    const data=await getJSON("api/security");
-    section.append(element("p",data.scope));
+  const exportLink=element("a","Beveiligingsdiagnostiek downloaden");
+  exportLink.href="api/security/diagnostics.json";
+  const actions=element("div");
+  actions.className="network-controls module-toolbar";
+  actions.append(exportLink);
+  const runtime=element("div");
+  section.append(actions,runtime,coverage);
+  loadCveCoverage(coverage,appName,findings.select);
+  getJSON("api/security").then(data=>{
+    runtime.append(element("p",data.scope));
     const table=makeTable(["Check","Result"]);
     for(const row of data.checks) addRow(table.rows,[row.key.replaceAll("_"," "),statusText(row.status)]);
-    section.append(table.wrapper);
-  } catch {
-    section.append(element("p","Runtime security checks unavailable."));
-  }
-
-  section.append(coverage);
-  loadCveCoverage(coverage,appName,findings.select);
+    runtime.append(table.wrapper);
+  }).catch(()=>runtime.append(element("p","Runtime security checks unavailable.")));
 
   try {
     const imported=await getJSON("api/imported-history");
@@ -1538,7 +1540,14 @@ async function loadSecurity(section) {
     for(const row of observations){
       addRow(table.rows,[new Date(row.sampled_at*1000).toLocaleString(),row.build.version??"—",statusText(row.cve.status),String(row.cve.total??"—"),String(row.cve.fixable??"—")]);
     }
-    section.append(element("h3","Imported Security Center observations"),table.wrapper);
+    const history=observations.slice().sort((left,right)=>left.sampled_at-right.sampled_at).map(row=>({
+      label:new Date(row.sampled_at*1000).toLocaleString("nl-NL"),
+      findings:row.cve.status==="matched_build"?row.cve.total:null,
+      fixable:row.cve.status==="matched_build"?row.cve.fixable:null,
+    }));
+    section.append(element("h3","Imported Security Center observations"),
+      measurementChart("Geïmporteerde beveiligingshistorie",history,[{key:"findings",label:"Bevindingen"},{key:"fixable",label:"Met fix"}],
+        value=>trafficNumber.format(value),"line",true),table.wrapper);
   } catch {
     if(section.isConnected)section.append(element("p","Imported security observations unavailable."));
   }

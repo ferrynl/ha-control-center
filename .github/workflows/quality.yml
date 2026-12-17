@@ -19,7 +19,7 @@ jobs:
         run: |
           python3 -m pip install coverage
           python3 -m coverage run --source=control_center -m unittest discover -s tests -v
-          python3 -m coverage report -m
+          python3 -m coverage report -m --fail-under=64
           python3 -m coverage xml
           node --check control_center/app.js
           git diff --check HEAD^ HEAD

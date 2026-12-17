@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.0-beta.34](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.34)
+
+- Plot imported Security Center observations with matched build evidence and provide an aggregate security diagnostics JSON export. [#5](https://github.com/ferrynl/ha-control-center/issues/5)
+- Enforce a 64% Python coverage floor in Engineering Quality CI. [#16](https://github.com/ferrynl/ha-control-center/issues/16)
+
 ## [0.2.0-beta.33](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.33)
 
 - Replace raw incomplete-coverage labels in dashboard cards, collector tables and other module views with readable text.
