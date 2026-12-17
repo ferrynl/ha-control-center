@@ -1,5 +1,9 @@
 # Changelog
 
+## Supervisor-managed CVE worker 0.2.0-beta.31
+
+- The app-store worker provides a private writable home for Trivy after privilege drop, fixing the startup failure when Trivy accessed modules under `/root`. The Home Control Center web app remains at beta 30. [Catalog change](https://github.com/ferrynl/ha-apps/pull/143) [#77](https://github.com/ferrynl/ha-control-center/issues/77)
+
 ## [0.2.0-beta.30](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.30)
 
 - Require a current Supervisor-managed CVE worker for scan actions and explain setup and Docker API permissions in Security.
