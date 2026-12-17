@@ -191,9 +191,10 @@ with sync_playwright() as p:
         assert traffic.locator(".traffic-plot.hide-tx").is_visible()
         dashboard.get_by_role("img", name="Grootste appopslag").wait_for()
         dashboard.get_by_role("img", name="Back-upgrootte").wait_for()
-        dashboard.locator("svg [tabindex]").first.focus()
-        assert dashboard.locator(".dashboard-chart-readout").first.inner_text() == "Kritiek · Bevindingen: 0"
-        dashboard.get_by_role("button", name="Grafiek vergroten").first.click()
+        security_chart = dashboard.locator(".measurement-chart").filter(has_text="Bevindingen per ernst")
+        security_chart.locator("svg [tabindex]").first.focus()
+        assert security_chart.locator(".dashboard-chart-readout").inner_text() == "Kritiek · Bevindingen: 0"
+        security_chart.get_by_role("button", name="Grafiek vergroten").click()
         page.get_by_role("dialog").wait_for()
         page.keyboard.press("Escape")
         assert page.locator("#version").is_visible()
