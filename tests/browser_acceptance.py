@@ -192,7 +192,7 @@ with sync_playwright() as p:
         dashboard.get_by_role("img", name="Grootste appopslag").wait_for()
         dashboard.get_by_role("img", name="Back-upgrootte").wait_for()
         security_chart = dashboard.locator(".measurement-chart").filter(has_text="Bevindingen per ernst")
-        security_chart.locator("svg [tabindex]").first.focus()
+        security_chart.locator("svg [tabindex]").first.dispatch_event("pointerenter")
         assert security_chart.locator(".dashboard-chart-readout").inner_text() == "Kritiek · Bevindingen: 0"
         security_chart.get_by_role("button", name="Grafiek vergroten").click()
         page.get_by_role("dialog").wait_for()
