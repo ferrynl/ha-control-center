@@ -320,6 +320,7 @@ class Handler(BaseHTTPRequestHandler):
                 "entries": self.monitor_history.current(),
                 "history": self.monitor_history.read("incident:*", RETENTION_SECONDS, 200),
                 "scope": "Collector status changes only",
+                "bandwidth_import_active": self.migration_store.status()["bandwidth"]["active"],
             })
             kind = "application/json"
         elif path == "/api/network/health-history":

@@ -2,7 +2,9 @@
 
 function statusText(value){
   if(typeof value!=="string"||!value)return "Niet beschikbaar";
-  return value.replace(/\bpartial\b/gi,"Beperkte dekking").replaceAll("_"," ");
+  const labels={reported:"Metingen beschikbaar",unavailable:"Niet beschikbaar",not_connected:"Niet verbonden",
+    not_configured:"Niet ingesteld",detected:"Gevonden",available:"Beschikbaar"};
+  return labels[value]||value.replace(/\bpartial\b/gi,"Beperkte dekking").replaceAll("_"," ");
 }
 
 function element(tag, label) {
@@ -1561,11 +1563,22 @@ async function loadSecurity(section) {
 async function loadMigration(section) {
   try {
     const data=await getJSON("api/migration");
-    moduleMetrics(section,[["Sources checked",data.sources.length],["Detected sources",data.sources.filter(row=>row.status==="detected").length]]);
-    section.append(element("p",data.scope));
-    const table=makeTable(["Source app","Detection","Version"]);
-    for(const row of data.sources) addRow(table.rows,[row.source==="bandwidth"?"HA Bandwidth":"Security Center Pro (test)",statusText(row.status),row.version||"Unknown"]);
-    section.append(table.wrapper,element("p","Preview one exported backup at a time. No changes are made to the original apps."));
+    const overview=element("div");
+    function renderImports(current,imports){
+      const imported=Object.values(imports).filter(item=>item.active).length;
+      overview.replaceChildren();
+      moduleMetrics(overview,[["Bronapps gevonden",current.filter(row=>row.status==="detected").length],["Actieve imports",imported]]);
+      const table=makeTable(["Bronapp","Detectie","Versie","Historie in Control Center"]);
+      for(const row of current){
+        const state=imports[row.source]||{};
+        addRow(table.rows,[row.source==="bandwidth"?"HA Bandwidth":"Security Center Pro (test)",
+          statusText(row.status),row.version||"—",state.active?"Geïmporteerd":state.archived?"Gearchiveerd":"Nog niet geïmporteerd"]);
+      }
+      overview.append(table.wrapper);
+      if(imports.bandwidth?.active)overview.append(networkLink("Geïmporteerd verkeer bekijken","bandwidth"));
+    }
+    renderImports(data.sources,data.imports||{});
+    section.append(overview);
     const source=element("select");
     source.setAttribute("aria-label","Migration source");
     for(const [key,label] of [["bandwidth","HA Bandwidth SQLite backup"],["security","Security Center diagnostics JSON"]]){
@@ -1687,7 +1700,7 @@ async function loadMigration(section) {
     }
     renderLocalSources(data.local_sources);
     async function refreshLocalSources(){
-      try{const current=await getJSON("api/migration");states=current.imports||{};renderLocalSources(current.local_sources);refreshActions();}
+      try{const current=await getJSON("api/migration");states=current.imports||{};renderImports(current.sources,states);renderLocalSources(current.local_sources);refreshActions();}
       catch{localTable.rows.replaceChildren();for(const key of ["bandwidth","security"])addRow(localTable.rows,[key,"Status refresh failed","Unavailable","Unknown"]);}
     }
     const localPreview=element("button","Preview local snapshot");localPreview.type="button";
@@ -2087,17 +2100,52 @@ async function loadNetwork(section){
     const option=element("option",label);option.value=key;periods.append(option);
   }
   const totals=element("div");
-  traffic.append(element("p","Periodetotalen uit HA Bandwidth per meetbron."),periods,totals);
-  function showTraffic(){
-    const rows=(data?.traffic||[]).filter(row=>row.period===periods.value&&(Number.isFinite(row.rx)||Number.isFinite(row.tx)))
-      .map(row=>({...row,label:row.source==="openwrt"?"OpenWrt":"Upstreammodem"}));
+  const date=element("input");
+  const today=trafficDate();
+  date.type="date";date.value=today;date.setAttribute("aria-label","Datum WAN-verkeer");
+  const controls=element("div");
+  controls.className="network-controls";
+  controls.append(periods,date);
+  traffic.append(controls,totals);
+  let generation=0;
+  async function showTraffic(){
+    const token=++generation;
+    const period=periods.value, day=date.value;
+    if(!day){totals.replaceChildren(element("p","Kies een datum."));return;}
+    totals.replaceChildren(element("p","WAN-metingen laden…"));
+    const live=day===today?(data?.traffic||[]).filter(row=>row.period===period&&(Number.isFinite(row.rx)||Number.isFinite(row.tx))):[];
+    const imported=await getJSON("api/bandwidth/report?"+new URLSearchParams({kind:"compare",period,date:day})).catch(()=>null);
+    if(!section.isConnected||token!==generation)return;
+    const rows=[];
+    for(const [key,label,series] of [["openwrt","OpenWrt",imported?.router_buckets],["modem","Upstreammodem",imported?.modem_buckets]]){
+      const sensor=live.find(row=>row.source===key);
+      if(sensor)rows.push({...sensor,label,origin:"HA Bandwidth-sensoren"});
+      else if(imported?.status==="reported"&&series?.length){
+        const total=direction=>series.every(row=>Number.isFinite(row[direction]))?
+          series.reduce((sum,row)=>sum+row[direction],0):null;
+        rows.push({label,rx:total("rx"),tx:total("tx"),origin:"Geïmporteerde historie"});
+      }
+    }
     totals.replaceChildren();
-    if(!rows.length){totals.append(element("p","Geen WAN-metingen voor deze periode."));return;}
-    const table=makeTable(["Meetbron","Download","Upload"]);
-    for(const row of rows)addRow(table.rows,[row.label,trafficBytes(row.rx),trafficBytes(row.tx)]);
-    totals.append(measurementChart("Download en upload per meetbron",rows,[{key:"rx",label:"Download"},{key:"tx",label:"Upload"}],trafficBytes,"bar",true),table.wrapper);
+    if(rows.length){
+      const table=makeTable(["Meetbron","Gegevensbron","Download","Upload"]);
+      for(const row of rows)addRow(table.rows,[row.label,row.origin,trafficBytes(row.rx),trafficBytes(row.tx)]);
+      totals.append(measurementChart("Download en upload per meetbron",rows,[{key:"rx",label:"Download"},{key:"tx",label:"Upload"}],trafficBytes,"bar",true),table.wrapper);
+    }else{
+      totals.append(element("p","Geen WAN-periodetotalen voor deze datum."));
+      if(router?.status==="reported"||modem?.status==="reported")
+        totals.append(element("p","De kaarten bovenaan tonen de actuele cumulatieve tellers."));
+    }
+    const last=imported?.last?.slice(0,10);
+    if(/^\d{4}-\d{2}-\d{2}$/.test(last||"")&&last!==day){
+      const button=element("button","Laatste importdatum ("+last+")");
+      button.type="button";
+      button.addEventListener("click",()=>{date.value=last;showTraffic();});
+      totals.append(button);
+    }
   }
   periods.addEventListener("change",showTraffic);
+  date.addEventListener("change",showTraffic);
   showTraffic();
   const results=dns?.results||[];
   if(!results.length){diagnostics.append(element("p","Geen DNS-metingen beschikbaar."));return;}
@@ -2141,6 +2189,11 @@ async function loadIncidents(section){
   if(!section.isConnected)return;
   section.append(element("h2","Current collector diagnostics"),element("p","Collector status and observed changes."));
   if(!data){section.append(element("p","Diagnostics unavailable."));return;}
+  if(data.bandwidth_import_active&&data.entries.some(row=>
+    ["Bandwidth","Network"].includes(row.source)&&row.status==="unavailable")){
+    section.append(element("p","De geïmporteerde verkeershistorie is actief. Live HA Bandwidth-sensoren leveren momenteel geen metingen."),
+      networkLink("Verkeershistorie bekijken","bandwidth"));
+  }
   moduleMetrics(section,[["Collectors",data.entries.length],
     ["Need attention",data.entries.filter(row=>row.status!=="reported").length],
     ["Saved changes",data.history?.samples?.length??"Unavailable"]]);
@@ -2161,7 +2214,7 @@ async function loadIncidents(section){
     const matches=row=>(!source.value||source.value===row.source)&&
       (filter.value!=="attention"||row.status!=="reported");
     const current=makeTable(["Source","Status","Checked at"]);
-    for(const row of data.entries.filter(matches))addRow(current.rows,[row.source,statusText(row.status),row.checked_at||"Unavailable"]);
+    for(const row of data.entries.filter(matches))addRow(current.rows,[row.source,statusText(row.status),Number.isFinite(Date.parse(row.checked_at))?new Date(row.checked_at).toLocaleString():"—"]);
     panel.replaceChildren(current.rows.children.length?current.wrapper:element("p","No collectors match the filters."));
     const history=makeTable(["Source","New status","Time"]);
     for(const row of samples.filter(matches))addRow(history.rows,[row.source,statusText(row.status),new Date(row.checked_at).toLocaleString()]);
@@ -2366,7 +2419,7 @@ function renderPage(force=false){
     target.append(grid);
   }else{
     const section=element("section");section.id="module-"+selected.key;
-    if(selected.status&&next!=="security")section.append(status(selected));
+    if(selected.status&&!["security","migration","network","incidents","performance"].includes(next))section.append(status(selected));
     const links=moduleLinks[next];
     if(links){
       const toolbar=element("div");

@@ -2,7 +2,9 @@
 
 ## Version 1.0
 
-The 1.0.0-rc.1 candidate is for the Home Assistant test catalog. [#92](https://github.com/ferrynl/ha-control-center/issues/92) tracks stable promotion. See the [version 1 acceptance checklist](HAOS_RELEASE_CHECKLIST.md#version-10-acceptance) for field evidence, known implementation gaps and the next step for every open issue.
+The 1.0.0-rc.2 candidate is for the Home Assistant test catalog. [#92](https://github.com/ferrynl/ha-control-center/issues/92) tracks stable promotion. See the [version 1 acceptance checklist](HAOS_RELEASE_CHECKLIST.md#version-10-acceptance) for field evidence, known implementation gaps and the next step for every open issue.
+
+The operator confirmed the HA Bandwidth import and stopped the source app. Both imports and the imported performance history are visible on physical HAOS. Direct OpenWrt counters are available. Modem readings, continuity across a restart and rollback/restore still need evidence. [#94](https://github.com/ferrynl/ha-control-center/issues/94)
 
 ## Open work
 
