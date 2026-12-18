@@ -215,6 +215,7 @@ with sync_playwright() as p:
         storage.get_by_role("button", name="Check collector status").click()
         storage.get_by_text("The collector could not access a disk or its snapshot.").wait_for()
         storage.get_by_role("img", name="Daily reported storage", exact=False).wait_for()
+        storage.get_by_role("columnheader", name="App data and configuration growth").wait_for()
         storage.get_by_role("img", name="App storage comparison").wait_for()
         assert storage.get_by_role("cell", name="Beperkte dekking", exact=True).is_visible()
         storage.get_by_role("button", name="Grafiek vergroten").first.click()
@@ -360,6 +361,9 @@ with sync_playwright() as p:
         page.get_by_role("img",name="NextDNS HTTPS history").wait_for()
         navigate("incidents")
         page.get_by_role("cell",name="OpenWrt").wait_for()
+        page.get_by_label("Filter diagnostic source").select_option("OpenWrt")
+        assert page.get_by_role("cell",name="NextDNS").count()==0
+        page.get_by_label("Filter diagnostic source").select_option("")
         page.get_by_label("Filter diagnostic status").select_option("attention")
         assert page.get_by_role("cell",name="NextDNS").count()==0
         assert page.locator("#version").inner_text()=="0.2.0-beta.8"
