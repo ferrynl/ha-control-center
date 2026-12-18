@@ -13,8 +13,8 @@ function element(tag, label) {
   return node;
 }
 
-async function getJSON(path) {
-  const response = await fetch(path, {cache: "no-store"});
+async function getJSON(path, signal) {
+  const response = await fetch(path, {cache: "no-store", signal});
   if (!response.ok) throw new Error("Request failed");
   return response.json();
 }
@@ -847,45 +847,69 @@ function performanceChart(samples) {
   const end=Date.parse(samples.at(-1)?.checked_at);
   if(!Number.isFinite(end))return chart;
   for(const [key,color] of [["cpu","#125b95"],["ram","#21844a"],["swap","#aa6422"]]){
-    ctx.strokeStyle=color;ctx.beginPath();
+    ctx.strokeStyle=color;ctx.fillStyle=color;ctx.beginPath();
+    const points=[];
     let previous=null;
     for(const row of samples){
       const time=Date.parse(row.checked_at),value=row[key];
       if(!Number.isFinite(time)||!Number.isFinite(value)||value<0||value>100||time<end-3600000||time>end){previous=null;continue;}
       const x=right-(end-time)/3600000*(right-left),y=bottom-value/100*(bottom-top);
       if(previous!==null&&time-previous<=15000&&time>=previous)ctx.lineTo(x,y);else ctx.moveTo(x,y);
+      points.push([x,y]);
       previous=time;
     }
     ctx.stroke();
+    if(points.length<12)for(const [x,y] of points){
+      ctx.beginPath();ctx.arc(x,y,2,0,2*Math.PI);ctx.fill();
+    }
   }
   ctx.fillText("60 min ago",left,180);ctx.fillText("Now",right-25,180);
   return chart;
 }
 
-async function loadPerformance(section) {
-  try {
-    const data=await getJSON("api/performance");
-    if(data.status==="unavailable"){
-      section.append(element("p","Live performance measurements unavailable."));
+function loadPerformance(section) {
+  const currentPanel=networkPanel(section,"Actuele prestaties");
+  const historyPanel=networkPanel(section,"Live historie · afgelopen uur");
+  const currentOutput=element("div");
+  const historyOutput=element("div");
+  currentPanel.append(currentOutput);
+  historyPanel.append(historyOutput);
+  currentOutput.textContent="Actuele metingen laden…";
+  historyOutput.textContent="Historie laden…";
+  async function refresh(){
+    const deadline=AbortSignal.timeout(4500);
+    const [current,history]=await Promise.all([
+      getJSON("api/performance",deadline).catch(()=>null),getJSON("api/performance/history",deadline).catch(()=>null),
+    ]);
+    if(!section.isConnected)return;
+    currentOutput.replaceChildren();
+    historyOutput.replaceChildren();
+    if(!current||current.status==="unavailable"){
+      currentOutput.append(element("p",current&&!current.checked_at?"Wachten op de eerste lokale meting…":"Actuele prestatiemetingen zijn niet beschikbaar."));
     }else{
-      moduleMetrics(section,[["CPU utilization",formatPercent(data.cpu)],["RAM utilization",formatPercent(data.ram.percent)],
-        ["Swap utilization",formatPercent(data.swap.percent)]]);
-      section.append(element("p",data.scope));
-      const table=makeTable(["Resource","Used","Total","Utilization"]);
-      addRow(table.rows,["CPU","Not applicable","Not applicable",formatPercent(data.cpu)]);
+      const used=value=>Number.isFinite(value)?formatBytes(value):"—";
+      const percent=value=>Number.isFinite(value)?formatPercent(value):"—";
+      moduleMetrics(currentOutput,[["CPU-belasting",percent(current.cpu)],["RAM-gebruik",percent(current.ram?.percent)],
+        ["Swapgebruik",current.swap?.total_bytes===0?"Geen swap":percent(current.swap?.percent)]]);
+      if(Number.isFinite(Date.parse(current.checked_at)))
+        currentOutput.append(element("p","Gemeten op "+new Date(current.checked_at).toLocaleString()));
+      const table=makeTable(["Middel","Gebruikt","Totaal","Benutting"]);
+      addRow(table.rows,["CPU","—","—",percent(current.cpu)]);
       for(const [label,key] of [["RAM","ram"],["Swap","swap"]]){
-        const row=data[key];
-        addRow(table.rows,[label,formatBytes(row.used_bytes),formatBytes(row.total_bytes),formatPercent(row.percent)]);
+        const row=current[key];
+        addRow(table.rows,[label,used(row?.used_bytes),used(row?.total_bytes),percent(row?.percent)]);
       }
-      section.append(table.wrapper);
+      currentOutput.append(table.wrapper);
     }
-    const history=await getJSON("api/performance/history");
-    if(history.samples.length){
-      section.append(element("p","CPU (blue), RAM (green), swap (orange). Last hour. "+(history.status==="unavailable"?"Local history unavailable; showing samples from this process.":"")),performanceChart(history.samples));
+    if(history?.samples?.some(row=>[row.cpu,row.ram,row.swap].some(Number.isFinite))){
+      historyOutput.append(element("p",(history.status==="unavailable"?"Tijdelijke metingen uit deze sessie. ":"")+
+        "Blauw: CPU · Groen: RAM · Oranje: swap"),performanceChart(history.samples));
+    }else{
+      historyOutput.append(element("p",history?"Nog geen bruikbare live metingen opgeslagen.":"Live historie is niet beschikbaar."));
     }
-  } catch {
-    section.append(element("p","Performance data or history unavailable."));
+    window.setTimeout(()=>{if(section.isConnected)refresh();},5000);
   }
+  refresh();
 }
 
 function friendlyApp(slug) {
@@ -2173,7 +2197,7 @@ async function loadNetwork(section){
 }
 
 async function loadHealth(section){
-  const checks=await Promise.allSettled(["api/network/dns","api/network/router","api/network/zyxel"].map(getJSON));
+  const checks=await Promise.allSettled(["api/network/dns","api/network/router","api/network/zyxel"].map(path=>getJSON(path)));
   if(!section.isConnected)return;
   const [dns,router,modem]=checks.map(r=>r.status==="fulfilled"?r.value:null);
   const table=makeTable(["Check","Result","Checked at"]);
