@@ -3,6 +3,10 @@ RUN apk upgrade --no-cache \
     && (apk add --no-cache 'sqlite-libs>=3.54.1-r1' \
         || (printf '%s\n' '@sqlite-fix https://dl-cdn.alpinelinux.org/alpine/edge/main' >> /etc/apk/repositories \
             && apk add --no-cache 'sqlite-libs@sqlite-fix>=3.54.1-r1')) \
+    && (apk add --no-cache 'busybox>=1.38.0-r12' 'busybox-binsh>=1.38.0-r12' 'ssl_client>=1.38.0-r12' \
+        || (printf '%s\n' '@busybox-fix https://dl-cdn.alpinelinux.org/alpine/edge/main' >> /etc/apk/repositories \
+            && apk add --no-cache 'busybox@busybox-fix>=1.38.0-r12' \
+                'busybox-binsh@busybox-fix>=1.38.0-r12' 'ssl_client@busybox-fix>=1.38.0-r12')) \
     && python -m pip uninstall --root-user-action=ignore -y pip \
     && rm -rf /usr/local/lib/python3.13/ensurepip
 WORKDIR /app
