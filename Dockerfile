@@ -14,7 +14,7 @@ RUN mkdir /patched \
         && abuild-keygen -an \
         && cp /build/abuild-keys/*.rsa.pub /etc/apk/keys/ \
         && apk update \
-        && apk add --virtual .busybox-build-deps perl linux-headers "openssl-dev>3" zip \
+        && apk add --no-cache --virtual .busybox-build-deps perl linux-headers "openssl-dev>3" zip \
         && SUDO_APK=apk REPODEST=/packages abuild -Fr \
         && mkdir /patched/keys \
         && cp /build/abuild-keys/*.rsa.pub /patched/keys/ \
