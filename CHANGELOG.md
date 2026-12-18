@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.0.0-rc.3](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.0-rc.3)
+
+- Save new OpenWrt WAN traffic deltas through the existing direct collector and display them on Dashboard, Bandwidth and Network without requiring HA Bandwidth.
+- Keep measured WAN totals separate from imported history and server traffic. Ignore resets, router changes and long measurement gaps. [#96](https://github.com/ferrynl/ha-control-center/issues/96)
+
 ## [1.0.0-rc.2](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.0-rc.2)
 
 - View imported WAN totals by date and source, with a shortcut to the last imported date.
