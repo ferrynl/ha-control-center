@@ -421,8 +421,8 @@ with sync_playwright() as p:
     page.goto("http://cc.test/")
     card = page.locator(".dashboard-traffic")
     card.get_by_text("OpenWrt WAN · gemeten door Control Center", exact=False).wait_for()
-    card.get_by_text("1 kB", exact=True).wait_for()
+    card.get_by_role("strong").filter(has_text="1 kB").wait_for()
     page.clock.fast_forward(61000)
-    card.get_by_text("2 kB", exact=True).wait_for()
+    card.get_by_role("strong").filter(has_text="2 kB").wait_for()
     assert len(wan_requests) == 2
     browser.close()
