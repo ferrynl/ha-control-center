@@ -2197,7 +2197,7 @@ async function loadNetwork(section){
 }
 
 async function loadHealth(section){
-  const checks=await Promise.allSettled(["api/network/dns","api/network/router","api/network/zyxel"].map(getJSON));
+  const checks=await Promise.allSettled(["api/network/dns","api/network/router","api/network/zyxel"].map(path=>getJSON(path)));
   if(!section.isConnected)return;
   const [dns,router,modem]=checks.map(r=>r.status==="fulfilled"?r.value:null);
   const table=makeTable(["Check","Result","Checked at"]);
