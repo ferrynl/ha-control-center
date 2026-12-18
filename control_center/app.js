@@ -636,27 +636,63 @@ async function loadBandwidth(section, {summary=false}={}) {
     }
     if(!summary&&origin.value!=="import"&&period==="day"&&date.value===trafficDate())fallback(snapshot);
   }
-  async function loadReport(page=1){
+  let refreshTimer, lastRender, staleWan=false;
+  function refreshTraffic(){
+    if(section.isConnected&&date.value===trafficDate()&&
+      (kind==="wan"||(kind==="host"&&origin.value==="auto"&&!source)))loadReport(1,true);
+  }
+  async function loadReport(page=1, refresh=false){
+    window.clearTimeout(refreshTimer);
+    try{
+      await fetchReport(page,refresh);
+    }finally{
+      if(section.isConnected&&date.value===trafficDate()&&
+        (kind==="wan"||(kind==="host"&&origin.value==="auto"&&!source))){
+        window.clearTimeout(refreshTimer);
+        refreshTimer=window.setTimeout(refreshTraffic,60000);
+      }
+    }
+  }
+  async function fetchReport(page,refresh){
     destinationPage=typeof page==="number"?page:1;
     const current=++generation;
     for(const group of [tabs,periods])for(const button of group.children)
       button.setAttribute("aria-pressed",String(button.dataset.key===(group===tabs?kind:period)));
     if(!date.value||!date.checkValidity()){state.textContent="Kies een geldige datum.";output.replaceChildren();return;}
     origin.disabled=kind==="wan";
-    state.textContent="Verkeersmetingen laden…";
-    output.replaceChildren();
+    if(!refresh){
+      lastRender=null;
+      state.textContent="Verkeersmetingen laden…";
+      output.replaceChildren();
+    }
     const params=new URLSearchParams({date:date.value,period,kind,source});
     const valid=data=>data&&Array.isArray(data.buckets)&&typeof data.start==="string"&&typeof data.end==="string";
     const normalize=data=>({...data,rows:Array.isArray(data.rows)?data.rows:[],
       destinations:Array.isArray(data.destinations)?data.destinations:[]});
-    let report=null, live=false;
+    function renderLatest(report,live,snapshot){
+      const fingerprint=JSON.stringify([report,live,snapshot]);
+      if(refresh&&fingerprint===lastRender&&!staleWan)return;
+      staleWan=false;
+      lastRender=fingerprint;
+      render(report,live,snapshot);
+    }
+    const readWan=()=>getJSON("api/bandwidth/report?"+new URLSearchParams({date:date.value,period,kind:"wan"}),
+      AbortSignal.timeout(6000)).catch(()=>null);
     if(kind==="wan"){
-      const wan=await getJSON("api/bandwidth/report?"+params).catch(()=>null);
+      const wan=await readWan();
       if(!section.isConnected||current!==generation)return;
-      if(valid(wan))render(normalize(wan),false,null);
-      else state.textContent="OpenWrt-historie is niet beschikbaar.";
+      if(valid(wan)&&wan.native_wan===true){
+        kind="wan";
+        origin.disabled=true;
+        for(const button of tabs.children)button.setAttribute("aria-pressed",String(button.dataset.key===kind));
+        renderLatest(normalize(wan),false,null);
+        return;
+      }
+      staleWan=Boolean(refresh&&lastRender);
+      state.textContent=staleWan?"OpenWrt-verversing mislukt · laatst geladen metingen":"OpenWrt-historie is niet beschikbaar.";
       return;
     }
+    let report=null, live=false;
     const path=origin.value==="import"?null:await livePath;
     if(!section.isConnected||current!==generation)return;
     if(path){
@@ -668,15 +704,26 @@ async function loadBandwidth(section, {summary=false}={}) {
     if(!section.isConnected||current!==generation)return;
     if(origin.value!=="live"&&(!report||(!report.buckets.length&&!report.rows.length&&!report.destinations.length
         &&!report.router_buckets?.length&&!report.modem_buckets?.length))){
+      if(origin.value==="auto"&&kind==="host"&&!source&&date.value===trafficDate()){
+        const wan=await readWan();
+        if(!section.isConnected||current!==generation)return;
+        if(valid(wan)&&wan.native_wan===true&&wan.buckets.length){
+          kind="wan";
+          origin.disabled=true;
+          for(const button of tabs.children)button.setAttribute("aria-pressed",String(button.dataset.key===kind));
+          renderLatest(normalize(wan),false,null);
+          return;
+        }
+      }
       const stored=await getJSON("api/bandwidth/report?"+new URLSearchParams({...Object.fromEntries(params),page:destinationPage})).catch(()=>null);
       if(!section.isConnected||current!==generation)return;
-      if(origin.value==="auto"&&kind==="host"&&!source&&!stored?.buckets?.length){
+      if(origin.value==="auto"&&kind==="host"&&!source&&date.value!==trafficDate()&&!stored?.buckets?.length){
         const wan=await getJSON("api/bandwidth/report?"+new URLSearchParams({date:date.value,period,kind:"wan"})).catch(()=>null);
         if(!section.isConnected||current!==generation)return;
         if(valid(wan)&&wan.buckets.length){kind="wan";loadReport();return;}
       }
       if(valid(stored)&&stored.status==="reported"){
-        if(current===1&&!stored.buckets.length&&/^\d{4}-\d{2}-\d{2}T\d{2}$/.test(stored.last||"")&&stored.last.slice(0,10)!==date.value){
+        if(current===1&&!(origin.value==="auto"&&kind==="host"&&date.value===trafficDate())&&!stored.buckets.length&&/^\d{4}-\d{2}-\d{2}T\d{2}$/.test(stored.last||"")&&stored.last.slice(0,10)!==date.value){
           date.value=stored.last.slice(0,10);loadReport();return;
         }
         report=normalize(stored);live=false;
@@ -684,7 +731,7 @@ async function loadBandwidth(section, {summary=false}={}) {
     }
     const snapshot=await liveTotals;
     if(!section.isConnected||current!==generation)return;
-    if(report)render(report,live,snapshot);
+    if(report)renderLatest(report,live,snapshot);
     else{
       state.textContent=origin.value==="live"?"Livegegevens niet beschikbaar. Open HA Bandwidth in Home Assistant en probeer opnieuw.":
         "Geen verkeershistorie beschikbaar. Open HA Bandwidth of importeer een momentopname via Instellingen · Migratie.";

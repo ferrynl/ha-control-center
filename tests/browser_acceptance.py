@@ -124,7 +124,8 @@ def route(request):
         bucket = selected + "T02" if query["period"][0] == "day" else selected
         if query["kind"] == ["wan"]:
             request.fulfill(json={"status": "reported", "start": selected, "end": selected,
-                                  "native_wan": True, "buckets": [{"bucket": bucket, "rx": 1600, "tx": 300}]})
+                                  "native_wan": True, "buckets": [{"bucket": bucket, "rx": 1600, "tx": 300}]
+                                  if getattr(request.request.frame.page, "native_wan_enabled", False) else []})
             return
         apps = query["kind"] == ["app"]
         devices = query["kind"] == ["device"]
@@ -281,6 +282,7 @@ with sync_playwright() as p:
         bandwidth.get_by_role("button", name="Week", exact=True).click()
         bandwidth.get_by_role("button", name="Week", exact=True).and_(bandwidth.locator("[aria-pressed=true]")).wait_for()
         bandwidth.get_by_role("img", name="Verkeer over tijd").wait_for()
+        page.native_wan_enabled = True
         bandwidth.get_by_role("button", name="OpenWrt WAN", exact=True).click()
         bandwidth.get_by_text("OpenWrt WAN · gemeten door Control Center", exact=False).wait_for()
         bandwidth.get_by_role("img", name="Verkeer over tijd").wait_for()
@@ -399,4 +401,28 @@ with sync_playwright() as p:
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert not errors,errors
         page.close()
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.clock.install()
+    wan_requests = []
+    def cutover_route(request):
+        url = urlsplit(request.request.url)
+        query = parse_qs(url.query)
+        if url.path == "/api/bandwidth/source":
+            request.fulfill(json=None)
+        elif url.path == "/api/bandwidth/report" and query.get("kind") == ["wan"]:
+            chosen = query["date"][0]
+            wan_requests.append(chosen)
+            request.fulfill(json={"status": "reported", "start": chosen, "end": chosen, "native_wan": True,
+                                  "buckets": [{"bucket": chosen + "T18", "rx": len(wan_requests)*1000, "tx": 500}]})
+        else:
+            route(request)
+
+    page.route("http://cc.test/**", cutover_route)
+    page.goto("http://cc.test/")
+    card = page.locator(".dashboard-traffic")
+    card.get_by_text("OpenWrt WAN · gemeten door Control Center", exact=False).wait_for()
+    card.get_by_role("strong").filter(has_text="1 kB").wait_for()
+    page.clock.fast_forward(61000)
+    card.get_by_role("strong").filter(has_text="2 kB").wait_for()
+    assert len(wan_requests) == 2
     browser.close()

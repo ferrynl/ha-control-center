@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.0.0-rc.5](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.0-rc.5)
+
+- Prefer current native OpenWrt WAN traffic in automatic mode, even when an older server import includes the same day.
+- Refresh the current-day traffic view every minute while it is open. Keep the last displayed WAN data if refreshing fails. [#100](https://github.com/ferrynl/ha-control-center/issues/100)
+
 ## [1.0.0-rc.4](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.0-rc.4)
 
 - Refresh current Linux performance and its live history automatically. Keep imported history visible independently.

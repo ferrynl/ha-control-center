@@ -2,9 +2,11 @@
 
 ## Version 1.0
 
-The 1.0.0-rc.4 candidate is for the Home Assistant test catalog. [#92](https://github.com/ferrynl/ha-control-center/issues/92) tracks stable promotion. See the [version 1 acceptance checklist](HAOS_RELEASE_CHECKLIST.md#version-10-acceptance) for field evidence, known implementation gaps and the next step for every open issue.
+The 1.0.0-rc.5 candidate is for the Home Assistant test catalog. [#92](https://github.com/ferrynl/ha-control-center/issues/92) tracks stable promotion. See the [version 1 acceptance checklist](HAOS_RELEASE_CHECKLIST.md#version-10-acceptance) for field evidence, known implementation gaps and the next step for every open issue.
 
 The operator confirmed the HA Bandwidth import and stopped the source app. Both imports and the imported performance history are visible on physical HAOS. Direct OpenWrt counters are available. RC3 stores measured OpenWrt traffic deltas independently of HA Bandwidth. Live accumulation was confirmed by the operator. Restart retention remains tracked in [#96](https://github.com/ferrynl/ha-control-center/issues/96). Modem readings, continuity across a restart and rollback/restore still need evidence. [#94](https://github.com/ferrynl/ha-control-center/issues/94)
+
+[#100](https://github.com/ferrynl/ha-control-center/issues/100) tracks automatic source selection and live Dashboard refresh after the HA Bandwidth cutover.
 
 ## Open work
 
