@@ -25,6 +25,7 @@ from .network_settings import NetworkSettings
 from .dns_monitor import DNSMonitor
 from .dns_settings import DNSSettings
 from .router_monitor import RouterMonitor
+from .wan_history import WanHistory
 from .zyxel_monitor import ZyxelMonitor
 from .active_preferences import status as preference_status
 from .migration_upload import preview_upload
@@ -59,7 +60,8 @@ class Handler(BaseHTTPRequestHandler):
         "/api/network/router/settings": NetworkSettings("/data/control-center/openwrt.json", "router"),
         "/api/network/modem/settings": NetworkSettings("/data/control-center/modem.json", "modem"),
     }
-    router = RouterMonitor(connection_settings["/api/network/router/settings"])
+    wan_history = WanHistory("/data/control-center/wan-history.sqlite3")
+    router = RouterMonitor(connection_settings["/api/network/router/settings"], wan_history)
     zyxel = ZyxelMonitor(connection_settings["/api/network/modem/settings"])
     performance = PerformanceMonitor()
     storage = StorageMonitor(StorageHistory(os.environ.get(
@@ -452,10 +454,15 @@ class Handler(BaseHTTPRequestHandler):
                 source = query.get("source", [""])[0]
                 day = date.fromisoformat(query["date"][0])
                 page = int(query.get("page", ["1"])[0])
-                if period not in PERIODS or view not in KINDS or len(source) > 250 or not 1 <= page <= 100_000:
+                if period not in PERIODS or view not in (*KINDS, "wan") or len(source) > 250 or not 1 <= page <= 100_000:
                     raise ValueError
                 database = os.environ.get("CONTROL_CENTER_IMPORTED_HISTORY_PATH") or self.migration_store.path("bandwidth")
-                result = bandwidth_report(database, day, period, view, source, page)
+                if view == "wan":
+                    result = self.wan_history.report(day, period)
+                else:
+                    result = bandwidth_report(database, day, period, view, source, page)
+                    if view == "compare":
+                        result["native_router_buckets"] = self.wan_history.report(day, period)["buckets"]
             except (KeyError, ValueError, OverflowError):
                 self.send_error(400, "Invalid bandwidth report selection")
                 return

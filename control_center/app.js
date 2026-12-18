@@ -264,7 +264,7 @@ async function loadStorage(section) {
 
 const trafficPeriods = [["day","Dag"],["week","Week"],["month","Maand"],["year","Jaar"]];
 const trafficViews = [["host","Server"],["app","Apps"],["peer","IP-adressen"],["device","Apparaten"],
-  ["compare","OpenWrt vergelijken"]];
+  ["compare","OpenWrt vergelijken"],["wan","OpenWrt WAN"]];
 const trafficNumber = new Intl.NumberFormat("nl-NL", {maximumFractionDigits:2});
 
 function trafficBytes(value) {
@@ -420,7 +420,7 @@ async function loadBandwidth(section, {summary=false}={}) {
   const liveButton=element("button","Live");
   liveButton.type="button";
   liveButton.addEventListener("click",()=>{
-    origin.value="live";period="day";date.value=trafficDate();loadReport();
+    origin.value="live";kind="host";source="";period="day";date.value=trafficDate();loadReport();
   });
   toolbar.append(periods,dateLabel,todayButton,origin,liveButton);
   const output=element("div");
@@ -502,7 +502,7 @@ async function loadBandwidth(section, {summary=false}={}) {
   }
   function render(report, live, snapshot){
     output.replaceChildren();
-    state.textContent=(live?"Live HA Bandwidth":"Geïmporteerde historie")+" · "+report.start+
+    state.textContent=(report.native_wan?"OpenWrt WAN · gemeten door Control Center":live?"Live HA Bandwidth":"Geïmporteerde historie")+" · "+report.start+
       (report.end===report.start?"":" t/m "+report.end)+(report.first?" · historie vanaf "+report.first.slice(0,10):"");
     if(live&&typeof report.status?.interface==="string"&&report.status.interface)
       state.textContent+=" · "+report.status.interface.slice(0,100);
@@ -512,7 +512,7 @@ async function loadBandwidth(section, {summary=false}={}) {
     }
     const available=report.buckets.length||report.rows.length||report.destinations.length||report.router_buckets?.length||report.modem_buckets?.length;
     if(!available){
-      state.textContent="Geen verkeersmetingen voor deze selectie.";
+      state.textContent=report.native_wan?"Geen OpenWrt-verkeer opgeslagen voor deze datum. Er zijn twee geldige metingen nodig.":"Geen verkeersmetingen voor deze selectie.";
       if(origin.value!=="import"&&period==="day"&&date.value===trafficDate())fallback(snapshot);
       return;
     }
@@ -642,6 +642,7 @@ async function loadBandwidth(section, {summary=false}={}) {
     for(const group of [tabs,periods])for(const button of group.children)
       button.setAttribute("aria-pressed",String(button.dataset.key===(group===tabs?kind:period)));
     if(!date.value||!date.checkValidity()){state.textContent="Kies een geldige datum.";output.replaceChildren();return;}
+    origin.disabled=kind==="wan";
     state.textContent="Verkeersmetingen laden…";
     output.replaceChildren();
     const params=new URLSearchParams({date:date.value,period,kind,source});
@@ -649,6 +650,13 @@ async function loadBandwidth(section, {summary=false}={}) {
     const normalize=data=>({...data,rows:Array.isArray(data.rows)?data.rows:[],
       destinations:Array.isArray(data.destinations)?data.destinations:[]});
     let report=null, live=false;
+    if(kind==="wan"){
+      const wan=await getJSON("api/bandwidth/report?"+params).catch(()=>null);
+      if(!section.isConnected||current!==generation)return;
+      if(valid(wan))render(normalize(wan),false,null);
+      else state.textContent="OpenWrt-historie is niet beschikbaar.";
+      return;
+    }
     const path=origin.value==="import"?null:await livePath;
     if(!section.isConnected||current!==generation)return;
     if(path){
@@ -662,6 +670,11 @@ async function loadBandwidth(section, {summary=false}={}) {
         &&!report.router_buckets?.length&&!report.modem_buckets?.length))){
       const stored=await getJSON("api/bandwidth/report?"+new URLSearchParams({...Object.fromEntries(params),page:destinationPage})).catch(()=>null);
       if(!section.isConnected||current!==generation)return;
+      if(origin.value==="auto"&&kind==="host"&&!source&&!stored?.buckets?.length){
+        const wan=await getJSON("api/bandwidth/report?"+new URLSearchParams({date:date.value,period,kind:"wan"})).catch(()=>null);
+        if(!section.isConnected||current!==generation)return;
+        if(valid(wan)&&wan.buckets.length){kind="wan";loadReport();return;}
+      }
       if(valid(stored)&&stored.status==="reported"){
         if(current===1&&!stored.buckets.length&&/^\d{4}-\d{2}-\d{2}T\d{2}$/.test(stored.last||"")&&stored.last.slice(0,10)!==date.value){
           date.value=stored.last.slice(0,10);loadReport();return;
@@ -2118,12 +2131,15 @@ async function loadNetwork(section){
     if(!section.isConnected||token!==generation)return;
     const rows=[];
     for(const [key,label,series] of [["openwrt","OpenWrt",imported?.router_buckets],["modem","Upstreammodem",imported?.modem_buckets]]){
+      const native=key==="openwrt"&&imported?.native_router_buckets?.length?imported.native_router_buckets:null;
       const sensor=live.find(row=>row.source===key);
       if(sensor)rows.push({...sensor,label,origin:"HA Bandwidth-sensoren"});
-      else if(imported?.status==="reported"&&series?.length){
-        const total=direction=>series.every(row=>Number.isFinite(row[direction]))?
-          series.reduce((sum,row)=>sum+row[direction],0):null;
-        rows.push({label,rx:total("rx"),tx:total("tx"),origin:"Geïmporteerde historie"});
+      if(native||(!sensor&&series?.length)){
+        const buckets=native||series;
+        const total=direction=>buckets.every(row=>Number.isFinite(row[direction]))?
+          buckets.reduce((sum,row)=>sum+row[direction],0):null;
+        if(!sensor&&series?.length)rows.push({label,rx:series.reduce((sum,row)=>sum+row.rx,0),tx:series.reduce((sum,row)=>sum+row.tx,0),origin:"Geïmporteerde historie"});
+        if(native)rows.push({label:"OpenWrt · Control Center",rx:total("rx"),tx:total("tx"),origin:"Direct gemeten verkeer"});
       }
     }
     totals.replaceChildren();
@@ -2134,7 +2150,7 @@ async function loadNetwork(section){
     }else{
       totals.append(element("p","Geen WAN-periodetotalen voor deze datum."));
       if(router?.status==="reported"||modem?.status==="reported")
-        totals.append(element("p","De kaarten bovenaan tonen de actuele cumulatieve tellers."));
+        totals.append(element("p","De kaarten bovenaan tonen cumulatieve tellers. Control Center heeft twee geldige OpenWrt-metingen nodig voor een verkeerstoename."));
     }
     const last=imported?.last?.slice(0,10);
     if(/^\d{4}-\d{2}-\d{2}$/.test(last||"")&&last!==day){

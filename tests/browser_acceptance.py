@@ -122,6 +122,10 @@ def route(request):
         query = parse_qs(urlsplit(request.request.url).query)
         selected = query["date"][0]
         bucket = selected + "T02" if query["period"][0] == "day" else selected
+        if query["kind"] == ["wan"]:
+            request.fulfill(json={"status": "reported", "start": selected, "end": selected,
+                                  "native_wan": True, "buckets": [{"bucket": bucket, "rx": 1600, "tx": 300}]})
+            return
         apps = query["kind"] == ["app"]
         devices = query["kind"] == ["device"]
         app_selected = query.get("source") == ["example_app"]
@@ -263,6 +267,9 @@ with sync_playwright() as p:
 
         bandwidth.get_by_role("button", name="Week", exact=True).click()
         bandwidth.get_by_role("button", name="Week", exact=True).and_(bandwidth.locator("[aria-pressed=true]")).wait_for()
+        bandwidth.get_by_role("img", name="Verkeer over tijd").wait_for()
+        bandwidth.get_by_role("button", name="OpenWrt WAN", exact=True).click()
+        bandwidth.get_by_text("OpenWrt WAN · gemeten door Control Center", exact=False).wait_for()
         bandwidth.get_by_role("img", name="Verkeer over tijd").wait_for()
         navigate("performance")
         page.locator("#module-performance").get_by_role("cell", name="0%", exact=True).wait_for()
