@@ -1,12 +1,41 @@
+# ARM64 Alpine mirrors lag the signed 3.25 BusyBox security backport.
+FROM python:3.13-alpine AS busybox-backport
+ARG TARGETARCH
+ENV ABUILD_USERDIR=/build/abuild-keys
+RUN mkdir /patched \
+    && if [ "$TARGETARCH" = "arm64" ]; then \
+        apk add --no-cache alpine-sdk curl \
+        && curl -fsSL https://codeload.github.com/alpinelinux/aports/tar.gz/4d62dac8d4f41291a4424ce7bc29773a53d72336 -o /tmp/aports.tar.gz \
+        && echo 'b8ca50e5710ec01a9fa0086fc61bce0c2893ee9b02f3466d515a29b63a5c55d9  /tmp/aports.tar.gz' | sha256sum -c - \
+        && mkdir -p /build/main \
+        && tar -xzf /tmp/aports.tar.gz -C /build/main --strip-components=2 \
+            aports-4d62dac8d4f41291a4424ce7bc29773a53d72336/main/busybox \
+        && cd /build/main/busybox \
+        && abuild-keygen -an \
+        && cp /build/abuild-keys/*.rsa.pub /etc/apk/keys/ \
+        && apk update \
+        && SUDO_APK=apk REPODEST=/packages abuild -Fr \
+        && mkdir /patched/keys \
+        && cp /build/abuild-keys/*.rsa.pub /patched/keys/ \
+        && find /packages -type f \( -name busybox-1.38.0-r13.apk \
+            -o -name busybox-binsh-1.38.0-r13.apk -o -name ssl_client-1.38.0-r13.apk \) \
+            -exec cp '{}' /patched/ ';'; \
+    fi
+
 FROM python:3.13-alpine AS base
-RUN apk upgrade --no-cache \
+RUN --mount=from=busybox-backport,source=/patched,target=/patched,ro apk upgrade --no-cache \
     && (apk add --no-cache 'sqlite-libs>=3.54.1-r1' \
         || (printf '%s\n' '@sqlite-fix https://dl-cdn.alpinelinux.org/alpine/edge/main' >> /etc/apk/repositories \
             && apk add --no-cache 'sqlite-libs@sqlite-fix>=3.54.1-r1')) \
-    && (apk add --no-cache 'busybox>=1.38.0-r12' 'busybox-binsh>=1.38.0-r12' 'ssl_client>=1.38.0-r12' \
-        || (printf '%s\n' '@busybox-fix https://dl-cdn.alpinelinux.org/alpine/edge/main' >> /etc/apk/repositories \
-            && apk add --no-cache 'busybox@busybox-fix>=1.38.0-r12' \
-                'busybox-binsh@busybox-fix>=1.38.0-r12' 'ssl_client@busybox-fix>=1.38.0-r12')) \
+    && if [ -d /patched/keys ]; then \
+        set -- /patched/keys/*.rsa.pub \
+        && cp "$1" /etc/apk/keys/ \
+        && apk add --no-cache /patched/busybox-1.38.0-r13.apk \
+            /patched/busybox-binsh-1.38.0-r13.apk /patched/ssl_client-1.38.0-r13.apk \
+        && rm "/etc/apk/keys/${1##*/}"; \
+       else \
+        apk add --no-cache 'busybox>=1.38.0-r12' 'busybox-binsh>=1.38.0-r12' 'ssl_client>=1.38.0-r12'; \
+       fi \
     && python -m pip uninstall --root-user-action=ignore -y pip \
     && rm -rf /usr/local/lib/python3.13/ensurepip
 WORKDIR /app
