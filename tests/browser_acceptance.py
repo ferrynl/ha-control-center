@@ -90,7 +90,7 @@ def route(request):
     elif name == "api/migration":
         request.fulfill(json={"scope": "Read-only source discovery", "sources": [
             {"source": "bandwidth", "status": "detected", "version": "0.30.6"}],
-            "imports": {}, "local_sources": {}})
+            "imports": {"bandwidth": {"active": True}}, "local_sources": {}})
     elif name == "api/migration/sources":
         request.fulfill(json={"addons": []})
     elif name == "api/migration/settings":
@@ -134,6 +134,9 @@ def route(request):
                              "domain": "second.example" if next_page else "first.example"}]
         request.fulfill(json={"status": "reported", "start": selected, "end": selected,
             "first": selected + "T00",
+            "last": "2026-12-13T23",
+            "router_buckets": [{"bucket": bucket, "rx": 24, "tx": 16}]
+                if query["kind"] == ["compare"] and selected == "2026-12-13" else [],
             "rows": ([{"source": "device_1", "label": "Living room", "rx": 32, "tx": 12},
                       {"source": "device_2", "label": "Office", "rx": 0, "tx": 0}] if devices else
                      [{"source": "example_app" if apps else "eth0", "label": "Example app" if apps else "Host",
@@ -272,11 +275,12 @@ with sync_playwright() as p:
         assert backups.get_by_role("cell",name="full",exact=True).is_visible()
         assert storage.count() == 0
         navigate("network")
-        assert page.locator("#module-network > .status[data-state=unavailable]").is_visible()
         page.get_by_role("heading", name="OpenWrt-router").wait_for()
         page.get_by_role("img", name="Download en upload per meetbron").wait_for()
         page.get_by_label("Periode WAN-verkeer").select_option("week")
-        page.get_by_text("Geen WAN-metingen voor deze periode.").wait_for()
+        page.get_by_text("Geen WAN-periodetotalen voor deze datum.").wait_for()
+        page.get_by_role("button", name="Laatste importdatum (2026-12-13)").click()
+        page.locator("#module-network").get_by_role("cell", name="Geïmporteerde historie", exact=True).wait_for()
         page.get_by_role("cell", name="Living room").wait_for()
         page.get_by_label("Apparaten zoeken").fill("device_2")
         page.get_by_role("cell", name="Office").wait_for()
@@ -356,6 +360,7 @@ with sync_playwright() as p:
 
         navigate("migration")
         page.get_by_role("button", name="Prepare selected source").wait_for()
+        page.get_by_role("link", name="Geïmporteerd verkeer bekijken").wait_for()
         navigate("health")
         page.get_by_role("img",name="DNS unanswered queries").wait_for()
         page.get_by_role("img",name="NextDNS HTTPS history").wait_for()

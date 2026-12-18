@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.0-rc.2](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.0-rc.2)
+
+- View imported WAN totals by date and source, with a shortcut to the last imported date.
+- Show active import status separately from source app discovery and format collector timestamps locally.
+- Record the physical HAOS cutover evidence, including active imports and OpenWrt measurements. [#94](https://github.com/ferrynl/ha-control-center/issues/94)
+
 ## [1.0.0-rc.1](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.0-rc.1)
 
 - Require fixed BusyBox packages on both architectures and build the checksum-pinned Alpine security backport for ARM64.
