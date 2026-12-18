@@ -51,7 +51,9 @@ class PerformanceMonitor:
             cpu=cpu_percent(previous,current)
             previous=current
             mem=memory()
-            self.snapshot={"status":"partial" if cpu is not None or mem["ram"]["total_bytes"] is not None else "unavailable",
+            available = cpu is not None or any(row["total_bytes"] is not None for row in mem.values())
+            complete = cpu is not None and all(row["total_bytes"] is not None for row in mem.values())
+            self.snapshot={"status":"reported" if complete else "partial" if available else "unavailable",
                 "cpu":cpu,**mem,"checked_at":datetime.now(timezone.utc).isoformat(),
                 "scope":"Visible Linux kernel counters; not per-app or container-limit measurements"}
             self.history.record(self.snapshot)

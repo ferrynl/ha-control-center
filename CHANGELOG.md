@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.0-rc.4](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.0-rc.4)
+
+- Refresh current Linux performance and its live history automatically. Keep imported history visible independently.
+- Show the first available graph samples, use actual collection timestamps and retain the latest sample when persisted history lags.
+- Report collection startup and disabled swap explicitly. [#98](https://github.com/ferrynl/ha-control-center/issues/98)
+
 ## [1.0.0-rc.3](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.0-rc.3)
 
 - Save new OpenWrt WAN traffic deltas through the existing direct collector and display them on Dashboard, Bandwidth and Network without requiring HA Bandwidth.

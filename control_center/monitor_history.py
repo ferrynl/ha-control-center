@@ -55,10 +55,12 @@ class MonitorHistory:
             # Store one performance sample per 5 seconds for the one-hour chart.
             db.execute("DELETE FROM samples WHERE series='performance' AND stamp < ?", (now - 3600,))
             if performance.get("checked_at"):
-                sample = {"checked_at": timestamp(now), "cpu": number(performance.get("cpu"), 100)}
+                sample = {"checked_at": performance["checked_at"], "cpu": number(performance.get("cpu"), 100)}
                 for field in ("ram", "swap"):
                     sample[field] = number((performance.get(field) or {}).get("percent"), 100)
-                self.insert(db, "performance", now, sample)
+                measured_at = int(datetime.fromisoformat(sample["checked_at"]).timestamp())
+                if now - 3600 <= measured_at <= now:
+                    self.insert(db, "performance", measured_at, sample)
             # Save the latest health snapshot per five-minute interval.
             bucket = now - now % 300
             for entry in entries:

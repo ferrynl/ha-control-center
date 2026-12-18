@@ -152,6 +152,19 @@ def route(request):
         request.fulfill(json={"status": "partial", "checked_at": "2026-12-13T08:03:00+00:00",
             "traffic": [{"label": "OpenWrt WAN", "rx": 0, "tx": None,
                          "rx_sampled_at": "2026-12-13T08:01:00+00:00", "tx_sampled_at": None}]})
+    elif name == "api/performance":
+        page = request.request.frame.page
+        active = page.url.endswith("#performance")
+        if active and not getattr(page, "performance_sample_started", False):
+            page.performance_sample_started = True
+            request.fulfill(json={"status": "unavailable", "checked_at": None})
+        else:
+            request.fulfill(json={"status": "reported", "checked_at": "2026-12-13T08:03:00+00:00",
+                                  "cpu": 12, "ram": {"used_bytes": 2048, "total_bytes": 4096, "percent": 50},
+                                  "swap": {"used_bytes": 0, "total_bytes": 0, "percent": None}})
+    elif name == "api/performance/history":
+        request.fulfill(json={"status": "reported", "samples": [
+            {"checked_at": "2026-12-13T08:03:00+00:00", "cpu": 12, "ram": 50, "swap": None}]})
     elif name == "api/backups":
         request.fulfill(json={"status": "reported", "checked_at": "2026-12-13T08:03:00+00:00",
             "backups": [{"date": "2026-12-12T08:00:00+00:00", "type": "full", "size_mb": 14136.2}]})
@@ -273,7 +286,11 @@ with sync_playwright() as p:
         bandwidth.get_by_role("img", name="Verkeer over tijd").wait_for()
         navigate("performance")
         page.locator("#module-performance").get_by_role("cell", name="0%", exact=True).wait_for()
-        page.locator("#module-performance").get_by_role("img", name="Imported performance history").wait_for()
+        performance = page.locator("#module-performance")
+        performance.get_by_role("img", name="Imported performance history").wait_for()
+        performance.get_by_role("img", name="CPU, RAM and swap utilization over the last hour", exact=False).wait_for()
+        performance.get_by_text("Wachten op de eerste lokale meting…").wait_for()
+        performance.get_by_text("Geen swap", exact=True).wait_for(timeout=10000)
         navigate("backups")
         backups = page.locator("#module-backups")
         backups.get_by_role("columnheader", name="Whole backup size").wait_for()

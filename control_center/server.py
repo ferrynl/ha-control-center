@@ -330,8 +330,10 @@ class Handler(BaseHTTPRequestHandler):
             kind = "application/json"
         elif path == "/api/performance/history":
             history = self.monitor_history.read("performance", 3600, 720)
-            history["samples"] = (list(reversed(history["samples"])) if history["status"] == "reported"
-                                  else self.performance.history.read())
+            persisted = history["samples"]
+            recent = self.performance.history.read()
+            samples = {row["checked_at"]: row for row in (*persisted, *recent)}
+            history["samples"] = sorted(samples.values(), key=lambda row: row["checked_at"])[-720:]
             body = self.encode_json(history)
             kind = "application/json"
         elif path == "/api/performance":
