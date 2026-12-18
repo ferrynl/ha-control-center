@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.0-rc.1](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.0-rc.1)
+
+- Show daily, weekly and monthly app storage growth when both endpoints have complete measurements. [#1](https://github.com/ferrynl/ha-control-center/issues/1) [#3](https://github.com/ferrynl/ha-control-center/issues/3)
+- Filter current collector status and the saved changes by collector or attention status. [#24](https://github.com/ferrynl/ha-control-center/issues/24)
+- Document the stable release acceptance steps for each remaining ticket. [#92](https://github.com/ferrynl/ha-control-center/issues/92)
+
 ## [0.2.0-beta.35](https://github.com/ferrynl/ha-control-center/releases/tag/v0.2.0-beta.35)
 
 - Remove the imported security observations table and graph from Security.

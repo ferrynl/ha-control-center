@@ -1,2 +1,2 @@
 """Home Control Center development foundation."""
-VERSION = "0.2.0-beta.35"
+VERSION = "1.0.0-rc.1"

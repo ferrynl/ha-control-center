@@ -1,8 +1,8 @@
 # Home Control Center roadmap
 
-## Current beta
+## Version 1.0
 
-Beta 35 simplifies the Security page, removes the imported observations panel, and keeps the aggregate diagnostics download. See the [changelog](CHANGELOG.md) for shipped details.
+The 1.0.0-rc.1 candidate is for the Home Assistant test catalog. [#92](https://github.com/ferrynl/ha-control-center/issues/92) tracks stable promotion. See the [version 1 acceptance checklist](HAOS_RELEASE_CHECKLIST.md#version-10-acceptance) for field evidence, known implementation gaps and the next step for every open issue.
 
 ## Open work
 

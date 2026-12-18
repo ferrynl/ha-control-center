@@ -147,7 +147,18 @@ async function loadHistory(panel, app) {
     }
     const details = element("details");
     details.append(element("summary", "Show daily measurements"), table.wrapper);
-    panel.replaceChildren(heading, note, plotHistory(daily), details);
+    const growth=makeTable(["Period","App data and configuration growth"]);
+    const latest=daily.at(-1);
+    const complete=new Map(daily.filter(row=>row.coverage==="complete"&&Number.isFinite(row.reported_bytes))
+      .map(row=>[Date.parse(row.day),row.reported_bytes]));
+    const newest=Date.parse(latest.day);
+    for(const days of [1,7,30]){
+      const earlier=complete.get(newest-days*86400000);
+      const current=complete.get(newest);
+      const delta=current==null||earlier==null?null:current-earlier;
+      addRow(growth.rows,[days+" days",delta===null?"Unavailable":(delta<0?"−":"+")+formatBytes(Math.abs(delta))]);
+    }
+    panel.replaceChildren(heading, note, plotHistory(daily), details,growth.wrapper);
     }
     panel.append(measurementChart("Database size history", (database?.daily||[]).map(r=>({...r,label:r.day})), [{key:"database_bytes",label:"Database size"}],formatBytes,"line"));
     const dbTable=makeTable(["Period","Database growth"]);
@@ -2135,17 +2146,32 @@ async function loadIncidents(section){
     ["Saved changes",data.history?.samples?.length??"Unavailable"]]);
   const filter=element("select");filter.setAttribute("aria-label","Filter diagnostic status");
   for(const [key,label] of [["all","All"],["attention","Needs attention"]]){const o=element("option",label);o.value=key;filter.append(o);}
-  const panel=element("div");
-  function render(){const t=makeTable(["Source","Status","Checked at"]);for(const row of data.entries){if(filter.value==="attention"&&row.status==="reported")continue;addRow(t.rows,[row.source,statusText(row.status),row.checked_at||"Unavailable"]);}panel.replaceChildren(t.wrapper);}
-  filter.addEventListener("change",render);section.append(filter,panel);render();
-  section.append(element("h3","Recent collector status changes"));
-  if(!data.history?.samples.length){
-    section.append(element("p",data.history?.status==="reported"?"No observed changes yet.":"Saved status history is unavailable."));
-    return;
+  const source=element("select");
+  source.setAttribute("aria-label","Filter diagnostic source");
+  const samples=data.history?.samples||[];
+  const names=[...new Set([...data.entries,...samples].map(row=>row.source))].sort();
+  for(const name of ["",...names]){
+    const option=element("option",name||"All collectors");
+    option.value=name;
+    source.append(option);
   }
-  const history=makeTable(["Source","New status","Time"]);
-  for(const row of data.history.samples)addRow(history.rows,[row.source,statusText(row.status),new Date(row.checked_at).toLocaleString()]);
-  section.append(history.wrapper);
+  const panel=element("div");
+  const timeline=element("div");
+  function render(){
+    const matches=row=>(!source.value||source.value===row.source)&&
+      (filter.value!=="attention"||row.status!=="reported");
+    const current=makeTable(["Source","Status","Checked at"]);
+    for(const row of data.entries.filter(matches))addRow(current.rows,[row.source,statusText(row.status),row.checked_at||"Unavailable"]);
+    panel.replaceChildren(current.rows.children.length?current.wrapper:element("p","No collectors match the filters."));
+    const history=makeTable(["Source","New status","Time"]);
+    for(const row of samples.filter(matches))addRow(history.rows,[row.source,statusText(row.status),new Date(row.checked_at).toLocaleString()]);
+    timeline.replaceChildren(history.rows.children.length?history.wrapper:element("p",samples.length?
+      "No saved changes match the filters.":data.history?.status==="reported"?"No observed changes yet.":"Saved status history is unavailable."));
+  }
+  filter.addEventListener("change",render);
+  source.addEventListener("change",render);
+  section.append(filter,source,panel,element("h3","Recent collector status changes"),timeline);
+  render();
 }
 
 const icons = {dashboard:"▦",network:"◎","network-settings":"⚙",bandwidth:"⇅",security:"◇",performance:"↗",storage:"▤",backups:"◫",health:"♡",incidents:"≡",migration:"⚙"};
