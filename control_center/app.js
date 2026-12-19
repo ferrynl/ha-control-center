@@ -447,7 +447,10 @@ async function loadBandwidth(section, {summary=false}={}) {
   options(tabs,trafficViews,key=>{kind=key;source="";loadReport();},kind);
   date.addEventListener("change",()=>loadReport());
   todayButton.addEventListener("click",()=>{date.value=trafficDate();loadReport();});
-  origin.addEventListener("change",()=>loadReport());
+  origin.addEventListener("change",()=>{
+    if(kind==="wan"){kind="host";source="";}
+    loadReport();
+  });
 
   function panel(title){
     const node=element("div");
@@ -510,9 +513,15 @@ async function loadBandwidth(section, {summary=false}={}) {
       const updated=new Date(report.status.updated);
       if(Number.isFinite(updated.valueOf()))state.textContent+=" · laatste meting "+updated.toLocaleString("nl-NL");
     }
+    if(report.native_wan)output.append(reportButton("Geïmporteerde historie bekijken",()=>{
+      kind="host";source="";origin.value="import";loadReport();
+    }));
     const available=report.buckets.length||report.rows.length||report.destinations.length||report.router_buckets?.length||report.modem_buckets?.length;
     if(!available){
       state.textContent=report.native_wan?"Geen OpenWrt-verkeer opgeslagen voor deze datum. Er zijn twee geldige metingen nodig.":"Geen verkeersmetingen voor deze selectie.";
+      const last=report.last?.slice(0,10);
+      if(!report.native_wan&&/^\d{4}-\d{2}-\d{2}$/.test(last||"")&&last!==date.value)
+        output.append(reportButton("Laatste importdatum ("+last+")",()=>{date.value=last;loadReport();}));
       if(origin.value!=="import"&&period==="day"&&date.value===trafficDate())fallback(snapshot);
       return;
     }
@@ -659,7 +668,6 @@ async function loadBandwidth(section, {summary=false}={}) {
     for(const group of [tabs,periods])for(const button of group.children)
       button.setAttribute("aria-pressed",String(button.dataset.key===(group===tabs?kind:period)));
     if(!date.value||!date.checkValidity()){state.textContent="Kies een geldige datum.";output.replaceChildren();return;}
-    origin.disabled=kind==="wan";
     if(!refresh){
       lastRender=null;
       state.textContent="Verkeersmetingen laden…";
@@ -682,9 +690,6 @@ async function loadBandwidth(section, {summary=false}={}) {
       const wan=await readWan();
       if(!section.isConnected||current!==generation)return;
       if(valid(wan)&&wan.native_wan===true){
-        kind="wan";
-        origin.disabled=true;
-        for(const button of tabs.children)button.setAttribute("aria-pressed",String(button.dataset.key===kind));
         renderLatest(normalize(wan),false,null);
         return;
       }
@@ -704,23 +709,20 @@ async function loadBandwidth(section, {summary=false}={}) {
     if(!section.isConnected||current!==generation)return;
     if(origin.value!=="live"&&(!report||(!report.buckets.length&&!report.rows.length&&!report.destinations.length
         &&!report.router_buckets?.length&&!report.modem_buckets?.length))){
-      if(origin.value==="auto"&&kind==="host"&&!source&&date.value===trafficDate()){
+      if(origin.value==="auto"&&kind==="host"&&!source&&period==="day"&&date.value===trafficDate()){
         const wan=await readWan();
         if(!section.isConnected||current!==generation)return;
         if(valid(wan)&&wan.native_wan===true&&wan.buckets.length){
-          kind="wan";
-          origin.disabled=true;
-          for(const button of tabs.children)button.setAttribute("aria-pressed",String(button.dataset.key===kind));
           renderLatest(normalize(wan),false,null);
           return;
         }
       }
       const stored=await getJSON("api/bandwidth/report?"+new URLSearchParams({...Object.fromEntries(params),page:destinationPage})).catch(()=>null);
       if(!section.isConnected||current!==generation)return;
-      if(origin.value==="auto"&&kind==="host"&&!source&&date.value!==trafficDate()&&!stored?.buckets?.length){
+      if(origin.value==="auto"&&kind==="host"&&!source&&!(period==="day"&&date.value===trafficDate())&&!stored?.buckets?.length){
         const wan=await getJSON("api/bandwidth/report?"+new URLSearchParams({date:date.value,period,kind:"wan"})).catch(()=>null);
         if(!section.isConnected||current!==generation)return;
-        if(valid(wan)&&wan.buckets.length){kind="wan";loadReport();return;}
+        if(valid(wan)&&wan.native_wan===true&&wan.buckets.length){renderLatest(normalize(wan),false,null);return;}
       }
       if(valid(stored)&&stored.status==="reported"){
         if(current===1&&!(origin.value==="auto"&&kind==="host"&&date.value===trafficDate())&&!stored.buckets.length&&/^\d{4}-\d{2}-\d{2}T\d{2}$/.test(stored.last||"")&&stored.last.slice(0,10)!==date.value){

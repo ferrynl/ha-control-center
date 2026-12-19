@@ -425,4 +425,12 @@ with sync_playwright() as p:
     page.clock.fast_forward(61000)
     card.get_by_role("strong").filter(has_text="2 kB").wait_for()
     assert len(wan_requests) == 2
+    card.get_by_role("button", name="Maand", exact=True).click()
+    card.get_by_role("status").get_by_text("Geïmporteerde historie", exact=False).wait_for()
+    assert len(wan_requests) == 2
+    card.get_by_role("button", name="OpenWrt WAN", exact=True).click()
+    card.get_by_text("OpenWrt WAN · gemeten door Control Center", exact=False).wait_for()
+    card.get_by_role("button", name="Geïmporteerde historie bekijken").click()
+    card.get_by_role("status").get_by_text("Geïmporteerde historie", exact=False).wait_for()
+    assert card.get_by_label("Gegevensbron").input_value() == "import"
     browser.close()

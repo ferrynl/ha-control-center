@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.0.0-rc.6](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.0-rc.6)
+
+- Keep automatic WAN fallback transient so changing the period can show imported server history.
+- Add a direct switch from OpenWrt WAN to imported history. Keep WAN and server totals separate. [#102](https://github.com/ferrynl/ha-control-center/issues/102)
+
 ## [1.0.0-rc.5](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.0-rc.5)
 
 - Prefer current native OpenWrt WAN traffic in automatic mode, even when an older server import includes the same day.
