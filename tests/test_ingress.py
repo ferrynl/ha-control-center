@@ -12,7 +12,7 @@ class IngressTests(unittest.TestCase):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            for path in ("/","/api/overview","/api/bandwidth","/api/backups","/api/imported-history","/api/storage","/api/storage/history/app_a","/api/storage/smart","/api/security/diagnostics.json","/app.js","/style.css"):
+            for path in ("/","/api/overview","/api/bandwidth","/api/backups","/api/imported-history","/api/storage","/api/storage/history/app_a","/api/storage/smart","/api/security/diagnostics.json","/api/security/source-check","/app.js","/style.css"):
                 conn = http.client.HTTPConnection("127.0.0.1",server.server_port,timeout=3)
                 try:
                     conn.request("GET",path,headers={"X-Forwarded-For":"172.30.32.2"})

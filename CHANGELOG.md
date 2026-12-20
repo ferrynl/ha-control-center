@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add on-demand offline static checks for bundled Python source on the Security page. [#106](https://github.com/ferrynl/ha-control-center/issues/106)
+
 - Run an advisory Semgrep source review in GitHub Actions and make its JSON report available as a workflow artifact.
 - Open Semgrep Code CSV and CLI JSON reports locally in Security, with rule, severity, file, line and review status.
 - Add a seven-day Dependabot cooldown. [#104](https://github.com/ferrynl/ha-control-center/issues/104)

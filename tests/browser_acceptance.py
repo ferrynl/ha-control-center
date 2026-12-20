@@ -33,6 +33,10 @@ def route(request):
             request.fulfill(json={"mode": "environment"})
     elif name == "api/security":
         request.fulfill(status=503, body="Unavailable")
+    elif name == "api/security/source-check":
+        request.fulfill(json={"scanned": 4, "rules": 4, "errors": [], "findings": [{
+            "file": "control_center/example.py", "line": 7, "rule": "dynamic-sql", "message": "Review SQL.",
+        }]})
     elif name == "api/security/scan":
         page = request.request.frame.page
         if request.request.method == "POST":
@@ -325,6 +329,9 @@ with sync_playwright() as p:
         page.get_by_role("heading", name="Central CVE inventory").wait_for()
         page.get_by_text("Procesbeveiliging · niet beschikbaar", exact=True).wait_for()
         security = page.locator("#module-security")
+        security.get_by_role("button", name="Broncode controleren").click()
+        security.get_by_text("4 bestanden gecontroleerd · 4 regels · 1 signaal voor beoordeling.").wait_for()
+        assert security.get_by_role("cell", name="control_center/example.py").is_visible()
         security.get_by_text("Broncodebevindingen · Semgrep", exact=True).click()
         report = security.get_by_label("Semgrep-rapport openen")
         report.set_input_files({"name":"report.csv","mimeType":"text/csv","buffer":
