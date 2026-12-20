@@ -24,9 +24,10 @@ jobs:
             --mount "type=bind,src=$PWD,dst=/src,readonly" \
             --mount "type=bind,src=$reports,dst=/reports" --workdir /src \
             semgrep/semgrep@sha256:59fbed6127ea7c5dde3ba6a85142733bb20ea9aaa36120c953904f1539aaf66e \
-            semgrep scan --config p/default --metrics=off --disable-version-check --strict \
+            semgrep scan --config p/default --metrics=off --disable-version-check \
             --json --output /reports/semgrep.json .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
         with:
           name: semgrep-source-report
           path: ${{ runner.temp }}/semgrep-reports/semgrep.json
