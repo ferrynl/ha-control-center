@@ -1,10 +1,13 @@
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
+from control_center.evidence_io import read_evidence
 from control_center.smart_snapshot import read_snapshot
 from control_center.smart_worker import collect
 
@@ -84,6 +87,19 @@ class SmartWorkerTests(unittest.TestCase):
         self.snapshot_with({"reason": "reported"}, [{"device": "sda", "passed": True}])
         self.assertEqual(read_snapshot(self.snapshot, now=STAMP + 901)["reason"], "stale")
         self.assertEqual(read_snapshot(self.snapshot, now=STAMP - 1)["devices"], [])
+
+    def test_managed_snapshot_requires_trusted_regular_file(self):
+        directory = self.root / "managed"
+        directory.mkdir(mode=0o755)
+        with patch("control_center.smart_snapshot.read_evidence", wraps=read_evidence) as read:
+            self.assertEqual(read_snapshot(None, managed_directory=directory)["reason"],
+                             "disabled" if os.getuid() == 0 else "permission_denied")
+            read.assert_called_once_with(None, "smart.json", 65536, directory_path=directory, owner=0)
+
+        self.snapshot_with({"reason": "reported"}, [{"device": "sda", "passed": True}])
+        (directory / "smart.json").symlink_to(self.snapshot)
+        self.assertIn(read_snapshot(None, now=STAMP, managed_directory=directory)["reason"],
+                      {"invalid_output", "permission_denied"})
 
     def test_snapshot_drops_invalid_metrics_and_device_names(self):
         self.snapshot_with({"reason": "reported", "binary_available": True, "device_count": 1}, [

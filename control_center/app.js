@@ -794,7 +794,7 @@ async function loadSmart(section) {
   section.append(panel);
 
   const reasons = {
-    disabled: "The optional collector is disabled.",
+    disabled: "No SMART measurements have arrived. Install and start Control Center SMART Worker from the Home Assistant app store.",
     worker_missing: "Waiting for a collector snapshot.",
     binary_missing: "The collector could not find smartctl.",
     no_devices: "The collector found no supported disk devices.",

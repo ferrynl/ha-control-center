@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a dedicated optional HAOS SMART companion that publishes bounded, sanitized disk health snapshots. [#2](https://github.com/ferrynl/ha-control-center/issues/2)
+
 ## [1.0.2](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.2)
 
 - Make direct NextDNS IPv6 probes optional and exclude disabled probes from network health status. [#115](https://github.com/ferrynl/ha-control-center/issues/115)

@@ -114,3 +114,10 @@ the apps to scan and start the job. The managed worker does not start an
 all-app scan on startup. A cancelled job keeps the previous snapshot. Clear
 findings to reset the CVE snapshot while retaining the app inventory and scanner
 cache. Older or manually launched workers cannot use the Security scan controls.
+
+
+## Home Assistant OS SMART companion
+
+Install **Control Center SMART Worker** alongside a matching Control Center release. The worker starts manually by default. Supervisor protection must be disabled for the worker if hardware access is otherwise blocked. This grants broad host access to that companion; the web app remains unprivileged and reads a bounded snapshot from its existing read-only share.
+
+The worker uses fixed SMART read commands for up to eight SATA or NVMe block devices and reports sanitized metrics every five minutes via `/share/control-center-smart/smart.json`. The app shows fresh measurements, permission failures, unsupported devices or a stale snapshot. A container fixture verifies the snapshot contract. Physical SATA/NVMe capability and any USB bridge restrictions must be validated on the user's Home Assistant OS host. [#2](https://github.com/ferrynl/ha-control-center/issues/2)

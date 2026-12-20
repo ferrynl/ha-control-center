@@ -40,7 +40,7 @@ from .performance import PerformanceMonitor
 from .source_prepare import prepare_route, source_ingress
 from .runtime_security import collect as runtime_security
 from .source_checks import scan as scan_source
-from .smart_snapshot import read_snapshot
+from .smart_snapshot import HAOS_SMART_DIRECTORY, read_snapshot
 from .storage_history import StorageHistory
 from .storage_inventory import valid_slug
 from .storage_monitor import StorageMonitor
@@ -483,7 +483,10 @@ class Handler(BaseHTTPRequestHandler):
             body = self.encode_json(self.storage.backups)
             kind = "application/json"
         elif path == "/api/storage/smart":
-            body = self.encode_json(read_snapshot(os.environ.get("CONTROL_CENTER_SMART_SNAPSHOT") or None))
+            body = self.encode_json(read_snapshot(
+                os.environ.get("CONTROL_CENTER_SMART_SNAPSHOT") or None,
+                managed_directory=HAOS_SMART_DIRECTORY,
+            ))
             kind = "application/json"
         elif path == "/api/storage":
             body = self.encode_json(merge_docker(self.storage.snapshot,read_docker(os.environ.get('CC_DOCKER_SNAPSHOT'))))

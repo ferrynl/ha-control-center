@@ -47,6 +47,15 @@ RUN apk add --no-cache smartmontools
 USER 10001:10001
 ENTRYPOINT ["python", "-m", "control_center.smart_worker"]
 
+# Supervisor grants hardware access only to this optional companion.
+FROM smart-worker AS smart-worker-haos
+ARG CC_VERSION
+ARG CC_HASS_ARCH
+LABEL io.hass.version="${CC_VERSION}" io.hass.type="app" io.hass.arch="${CC_HASS_ARCH}" \
+      org.opencontainers.image.source="https://github.com/ferrynl/ha-control-center"
+USER 0:0
+CMD ["--output", "/share/control-center-smart/smart.json"]
+
 FROM base AS database-worker
 USER 10001:10001
 ENTRYPOINT ["python", "-m", "control_center.app_database_worker"]
