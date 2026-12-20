@@ -1647,7 +1647,7 @@ function readSemgrepReport(text){
 }
 
 function builtinSourceReview(section){
-  const panel=element("section");
+  const panel=element("div");
   panel.className="connection-settings";
   const scan=element("button","Broncode controleren");
   scan.type="button";
