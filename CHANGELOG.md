@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.0.0-rc.7
+
 - Add on-demand offline static checks for bundled Python source on the Security page. [#106](https://github.com/ferrynl/ha-control-center/issues/106)
 
 - Run an advisory Semgrep source review in GitHub Actions and make its JSON report available as a workflow artifact.
