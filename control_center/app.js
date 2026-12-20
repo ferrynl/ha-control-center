@@ -2164,16 +2164,24 @@ async function loadNetworkSettings(section){
   const profile=element("input");profile.type="password";profile.placeholder="NextDNS profile ID";profile.setAttribute("aria-label","NextDNS profile ID");
   const primary=element("input");primary.value=config.ipv4_primary||"";primary.placeholder="Primary IPv4";primary.setAttribute("aria-label","Primary IPv4");
   const secondary=element("input");secondary.value=config.ipv4_secondary||"";secondary.placeholder="Secondary IPv4";secondary.setAttribute("aria-label","Secondary IPv4");
-  const save=element("button","Save NextDNS settings"),disable=element("button","Disable NextDNS checks"),message=element("p",config.configured?"Configured; enter profile again to change settings.":"Not configured");
+  const testIpv6=element("input");
+  testIpv6.type="checkbox";testIpv6.checked=config.test_ipv6!==false;
+  const ipv6Label=element("label");ipv6Label.className="nextdns-ipv6-setting";
+  ipv6Label.append(testIpv6,document.createTextNode("IPv6 testen"));
+  let configured=config.configured;
+  const save=element("button","Save NextDNS settings"),disable=element("button","Disable NextDNS checks"),message=element("p",configured?"Geconfigureerd. Vul het profiel-ID alleen in om het te wijzigen.":"Niet ingesteld");
   save.type=disable.type="button";
   async function update(enabled){
-    if(enabled&&!profile.value){message.textContent="Enter profile ID.";return;}
+    if(enabled&&!configured&&!profile.value){message.textContent="Enter profile ID.";return;}
     if(!enabled&&!window.confirm("Disable direct NextDNS probes?"))return;
     save.disabled=disable.disabled=true;
     try{
-      const response=await fetch("api/network/dns/settings",{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":"dns-save"},body:JSON.stringify({profile:enabled?profile.value:"",ipv4_primary:primary.value,ipv4_secondary:secondary.value})});
+      const data={ipv4_primary:primary.value,ipv4_secondary:secondary.value,test_ipv6:testIpv6.checked};
+      if(!enabled||profile.value)data.profile=enabled?profile.value:"";
+      const response=await fetch("api/network/dns/settings",{method:"POST",headers:{"Content-Type":"application/octet-stream","X-CC-Migration":"dns-save"},body:JSON.stringify(data)});
       if(!response.ok)throw Error();
-      message.textContent="Saved. Measurement refresh within the normal five-minute interval.";
+      configured=(await response.json()).configured;
+      message.textContent="Opgeslagen. De volgende meting volgt binnen vijf minuten.";
     }catch{message.textContent="Invalid settings or save failed.";}
     finally{profile.value="";save.disabled=disable.disabled=false;}
   }
@@ -2185,7 +2193,7 @@ async function loadNetworkSettings(section){
   const form=element("div");
   form.className="connection-form";
   message.setAttribute("role","status");
-  form.append(fields,actions,message);
+  form.append(fields,ipv6Label,actions,message);
   panel.append(form);
 }
 

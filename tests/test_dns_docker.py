@@ -14,6 +14,17 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(calls),5)
         self.assertNotIn("abcdef",str(result))
         self.assertNotIn(("ipv4_primary","127.0.0.1"),calls)
+    def test_ipv6_probes_can_be_skipped_without_affecting_status(self):
+        calls = set()
+
+        def runner(profile, method, address):
+            calls.add(method)
+            return {"method": method, "sent": 2, "received": 2}
+
+        result = collect("abcdef", {"ipv4_primary": "45.90.28.1"}, runner, test_ipv6=False)
+        self.assertEqual(calls, {"doh", "dot", "ipv4_primary"})
+        self.assertEqual(result["status"], "reported")
+        self.assertEqual({row["method"] for row in result["results"]}, calls)
     def test_docker_unknown_not_zero_and_shared_not_added(self):
         result=merge({"apps":[{"slug":"app_a","reported_bytes":100}]},{"apps":[{"slug":"app_a","image_bytes":200,"unique_image_bytes":80,"writable_bytes":0}]})
         self.assertEqual(result["apps"][0]["reported_bytes"],100)

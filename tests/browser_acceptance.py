@@ -22,7 +22,12 @@ def route(request):
                                                         "reset_day": 1, "scope": "Preference"},
                                               "pending_preferences": []}})
     elif name == "api/network/dns/settings":
-        request.fulfill(status=503, body="Unavailable")
+        if request.request.method == "POST":
+            data = request.request.post_data_json
+            assert data == {"test_ipv6": False, "ipv4_primary": "", "ipv4_secondary": ""}
+            request.fulfill(json={"configured": True, "test_ipv6": False})
+        else:
+            request.fulfill(json={"configured": True, "test_ipv6": True})
     elif name in ("api/network/router/settings", "api/network/modem/settings"):
         if request.request.method == "POST":
             assert request.request.headers["x-cc-network"] == "save"
@@ -337,7 +342,9 @@ with sync_playwright() as p:
         assert page.get_by_role("cell", name="Living room").count() == 0
         assert page.locator(".connection-settings").count() == 0
         page.locator("#module-network").get_by_role("link", name="Netwerkinstellingen").click()
-        page.get_by_text("NextDNS settings unavailable.").wait_for()
+        page.get_by_role("checkbox", name="IPv6 testen").uncheck()
+        page.get_by_role("button", name="Save NextDNS settings").click()
+        page.get_by_text("Opgeslagen. De volgende meting volgt binnen vijf minuten.").wait_for()
         modem = page.locator(".connection-settings").filter(has_text="Modem instellen")
         modem.locator("summary").click()
         modem.get_by_label("Meetbron").select_option("sensors")

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Make direct NextDNS IPv6 probes optional and exclude disabled probes from network health status. [#115](https://github.com/ferrynl/ha-control-center/issues/115)
+
 ## [1.0.1](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.1)
 
 - Promote Home Control Center to its first stable release, retaining the existing app identifier for in-place upgrades. [#92](https://github.com/ferrynl/ha-control-center/issues/92)

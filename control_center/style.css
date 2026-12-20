@@ -367,3 +367,5 @@ main{padding:24px clamp(16px,3vw,40px);min-width:0;width:100%}.page-header{displ
 @media (min-width:1700px) {
   .dashboard-overview-card {grid-column:span 4}
 }
+
+.connection-form .nextdns-ipv6-setting{display:flex;align-items:center;gap:8px;justify-self:start}

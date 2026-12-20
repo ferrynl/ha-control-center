@@ -13,6 +13,17 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):store.save({"profile":"abcdef","ipv4_primary":"127.0.0.1"})
             store.save({"profile":""})
             self.assertFalse(store.public()["configured"])
+    def test_ipv6_preference_preserves_profile(self):
+        with TemporaryDirectory() as d:
+            store = DNSSettings(d)
+            store.path.write_text('{"profile":"abcdef"}', encoding="utf-8")
+            self.assertTrue(store.public()["test_ipv6"])
+            result = store.save({"test_ipv6": False})
+            self.assertEqual(result["configured"], True)
+            self.assertFalse(DNSSettings(d).public()["test_ipv6"])
+            self.assertEqual(DNSSettings(d).read()["profile"], "abcdef")
+            with self.assertRaises(ValueError):
+                store.save({"test_ipv6": "false"})
     def test_router(self):
         class Client:
             def reading(self):return ("1","openwrt","private","WAN",0,23)
