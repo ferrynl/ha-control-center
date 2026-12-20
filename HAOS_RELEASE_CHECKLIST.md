@@ -58,8 +58,11 @@ The maintainer requested stable publication of 1.0.1. The release uses the curre
 | [#23](https://github.com/ferrynl/ha-control-center/issues/23) | Persistent DNS and collector history exist. Direct ICMP remains an implementation item. | Record NextDNS results and check that Health history remains available after restart. |
 | [#24](https://github.com/ferrynl/ha-control-center/issues/24) | Current and historical collector changes can be filtered. Sanitized app and router log history and cross-source incident correlation are outstanding. | If available, describe a specific incident and its time range. Share sanitized context only. |
 | [#26](https://github.com/ferrynl/ha-control-center/issues/26) | A new synthetic benchmark verified 2,500,000 destination rows and totals from a 403,173,376-byte SQLite source. Server-side cancellation and support for the exact field schema remain pending. | Preview the real large backup and share table names, row counts, exclusions, duration and any error. Keep the backup under your control. |
-| [#36](https://github.com/ferrynl/ha-control-center/issues/36) | Beta 14 field evidence confirms an earlier import. Live OpenWrt and modem sensor readings have been confirmed. | Check history, migration recovery, responsive Ingress, live Performance and network settings after restart. |
 | [#82](https://github.com/ferrynl/ha-control-center/issues/82) | Operator workflow proposals. Their implementation is planned separately from the acceptance of existing 1.0 functionality. | No device acceptance required for the proposals. |
-| [#96](https://github.com/ferrynl/ha-control-center/issues/96) | Native OpenWrt accumulation was confirmed. Dashboard refresh and import switching have browser coverage. | Confirm live refresh, import switching and retention after an HAOS restart. |
 
 Record known scope gaps and the maintainer's release decision explicitly before promoting a stable version. A synthetic benchmark and fixture tests establish regression coverage; field acceptance requires results from the actual integration.
+
+### Maintainer-confirmed field acceptance
+
+- [x] Record maintainer acceptance of the consolidated physical HAOS follow-up. [#36](https://github.com/ferrynl/ha-control-center/issues/36)
+- [x] Record maintainer acceptance of native OpenWrt WAN refresh, access to imported traffic and restart retention. [#96](https://github.com/ferrynl/ha-control-center/issues/96)
