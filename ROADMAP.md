@@ -10,6 +10,8 @@ The operator confirmed the HA Bandwidth import and stopped the source app. Both 
 
 ## Open work
 
+- [x] Focus the home dashboard on measurements, filtered views and collector diagnostics. [#109](https://github.com/ferrynl/ha-control-center/issues/109)
+
 - [x] Add an offline check for bundled Python source to the Security page. [#106](https://github.com/ferrynl/ha-control-center/issues/106)
 
 - [ ] Review the December 20 Semgrep findings against the exact scanned revision and verify the source-review workflow. [#104](https://github.com/ferrynl/ha-control-center/issues/104)

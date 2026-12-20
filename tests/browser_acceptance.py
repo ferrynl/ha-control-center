@@ -203,8 +203,10 @@ with sync_playwright() as p:
         page.route("http://cc.test/**",route)
         page.goto("http://cc.test/")
         page.get_by_role("heading", name="Dashboard").wait_for()
-        page.locator(".dashboard-card").first.wait_for()
-        assert page.locator(".dashboard-card").count()==9
+        page.locator(".dashboard-highlight").first.wait_for()
+        assert page.locator(".dashboard-highlight").count()==4
+        assert page.locator(".dashboard-card").count()==0
+        assert page.get_by_role("heading", name="Migratie", exact=True).count()==0
         assert page.get_by_text("partial", exact=True).count()==0
         assert page.locator("#modules section").count()==0
         dashboard = page.locator(".dashboard-overview")
@@ -218,13 +220,28 @@ with sync_playwright() as p:
         traffic.get_by_role("button", name="Upload", exact=True).click()
         assert traffic.locator(".traffic-plot.hide-tx").is_visible()
         dashboard.get_by_role("img", name="Grootste appopslag").wait_for()
-        dashboard.get_by_role("img", name="Back-upgrootte").wait_for()
+        dashboard.get_by_text("Volledig ·",exact=False).wait_for()
         security_chart = dashboard.locator(".measurement-chart").filter(has_text="Bevindingen per ernst")
         security_chart.locator("svg [tabindex]").first.dispatch_event("pointerenter")
         assert security_chart.locator(".dashboard-chart-readout").inner_text() == "Kritiek · Bevindingen: 0"
         security_chart.get_by_role("button", name="Grafiek vergroten").click()
         page.get_by_role("dialog").wait_for()
         page.keyboard.press("Escape")
+        views=page.get_by_role("group", name="Dashboardweergave")
+        views.get_by_role("button", name="Systeem").click()
+        assert not traffic.is_visible()
+        assert not security_chart.is_visible()
+        dashboard.get_by_label("Prestatiemeting").select_option("ram")
+        dashboard.get_by_label("Prestatieperiode").select_option("168")
+        dashboard.get_by_role("img", name="RAM-historie").wait_for()
+        views.get_by_role("button", name="Beheer").click()
+        collectors=dashboard.locator(".dashboard-collector-list")
+        assert collectors.get_by_role("link", name="OpenWrt").is_visible()
+        assert collectors.get_by_role("link", name="NextDNS").count()==0
+        dashboard.get_by_label("Meetbronnen filteren").select_option("all")
+        assert collectors.get_by_role("link", name="NextDNS").is_visible()
+        views.get_by_role("button", name="Alles").click()
+        assert traffic.get_by_role("button", name="Week", exact=True).get_attribute("aria-pressed")=="true"
         assert page.locator("#version").is_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         def navigate(key):

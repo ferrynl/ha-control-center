@@ -54,13 +54,13 @@ function addRow(rows, cells) {
 }
 
 // Responsive SVG charts use reported measurements only; missing values are never zero-filled.
-function measurementChart(title, rows, series, formatter=String, mode="bar", interactive=false){
+function measurementChart(title, rows, series, formatter=String, mode="bar", interactive=false,ceiling=0){
   const figure=element("figure");figure.className="measurement-chart";
   figure.append(element("h3",title));
   const usable=rows.filter(row=>series.some(s=>Number.isFinite(row[s.key])&&row[s.key]>=0));
-  if(!usable.length){figure.append(element("p","No measurements available yet."));return figure;}
+  if(!usable.length){figure.append(element("p",interactive?"Nog geen meetwaarden voor deze selectie.":"No measurements available yet."));return figure;}
   const points=rows.slice(-90),width=720,height=300,left=100,right=700,top=24,bottom=238;
-  const max=Math.max(1,...points.flatMap(r=>series.map(s=>Number.isFinite(r[s.key])&&r[s.key]>=0?r[s.key]:0)));
+  const max=Math.max(1,ceiling,...points.flatMap(r=>series.map(s=>Number.isFinite(r[s.key])&&r[s.key]>=0?r[s.key]:0)));
   const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
   svg.setAttribute("viewBox","0 0 "+width+" "+height);svg.setAttribute("role","img");svg.setAttribute("aria-label",title);
   function shape(tag,attrs,label){const node=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))node.setAttribute(k,String(v));if(label!==undefined)node.textContent=label;svg.append(node);return node;}
@@ -73,7 +73,7 @@ function measurementChart(title, rows, series, formatter=String, mode="bar", int
     mark.setAttribute("tabindex","0");
     mark.setAttribute("aria-label",tip.textContent);
     const show=()=>{readout.textContent=tip.textContent;};
-    mark.addEventListener("focus",show);mark.addEventListener("pointerenter",show);
+    mark.addEventListener("focus",show);mark.addEventListener("pointerenter",show);mark.addEventListener("click",show);
   }}}
   const stride=Math.max(1,Math.ceil(points.length/5));for(let i=0;i<points.length;i+=stride)shape("text",{x:x(i),y:bottom+22,"text-anchor":"middle",fill:"currentColor","font-size":12},String(points[i].label).slice(0,20));
   const legend=element("div");legend.className="chart-legend";for(const [i,s] of series.entries()){const item=element("span",s.label);item.style.borderColor=colors[i%colors.length];legend.append(item);}
@@ -2467,14 +2467,125 @@ document.addEventListener("keydown",event=>{
 function icon(key){const node=element("span",icons[key]||"•");node.className="nav-icon";node.setAttribute("aria-hidden","true");return node;}
 function status(module){const node=element("span",statusText(module.status));node.className="status";node.dataset.state=module.status;return node;}
 function moduleLink(module){const link=element("a");link.href="#"+module.key;link.append(icon(module.key),element("span",module.label));return link;}
+function dashboardPerformance(body, current, samples) {
+  const metrics=[["cpu","CPU",current?.cpu],["ram","RAM",current?.ram?.percent],["swap","Swap",current?.swap?.percent]];
+  const meters=element("div");
+  meters.className="dashboard-meters";
+  for(const [,label,value] of metrics){
+    const row=element("div");
+    const header=element("div");
+    header.append(element("span",label),element("strong",Number.isFinite(value)?formatPercent(value):"—"));
+    row.append(header);
+    if(Number.isFinite(value)){
+      const meter=element("meter");
+      meter.min=0;
+      meter.max=100;
+      meter.value=value;
+      meter.setAttribute("aria-label",label+"-belasting");
+      row.append(meter);
+    }
+    meters.append(row);
+  }
+  const timed=samples.map(row=>({...row,stamp:Date.parse(row.checked_at)}))
+    .filter(row=>Number.isFinite(row.stamp)).sort((a,b)=>a.stamp-b.stamp);
+  body.replaceChildren(meters);
+  if(!timed.length){
+    body.append(element("p","Nog geen prestatiehistorie."));
+    return;
+  }
+  const controls=element("div");
+  controls.className="dashboard-chart-controls";
+  const metric=element("select");
+  metric.setAttribute("aria-label","Prestatiemeting");
+  const period=element("select");
+  period.setAttribute("aria-label","Prestatieperiode");
+  for(const [select,options] of [[metric,metrics],[period,[[1,"Laatste uur"],[24,"Laatste 24 uur"],[168,"Laatste 7 dagen"]]]]){
+    for(const [key,label] of options){
+      const option=element("option",label);
+      option.value=key;
+      select.append(option);
+    }
+  }
+  const plot=element("div");
+  function draw(){
+    const hours=Number(period.value);
+    const step=(hours===1?5:hours===24?60:360)*60000;
+    const count=hours*3600000/step;
+    const end=Math.floor(timed.at(-1).stamp/step)*step;
+    const bins=new Map(timed.map(row=>[Math.floor(row.stamp/step)*step,row]));
+    const clock=new Intl.DateTimeFormat("nl-NL",hours===168?{weekday:"short",hour:"2-digit"}:{hour:"2-digit",minute:"2-digit"});
+    const rows=Array.from({length:count},(_,index)=>{
+      const stamp=end-(count-1-index)*step;
+      return {...bins.get(stamp),label:clock.format(stamp)};
+    });
+    const [key,label]=metrics.find(([name])=>name===metric.value);
+    plot.replaceChildren(measurementChart(label+"-historie",rows,[{key,label}],formatPercent,"line",true,100));
+  }
+  controls.append(metric,period);
+  metric.addEventListener("change",draw);
+  period.addEventListener("change",draw);
+  body.append(controls,plot);
+  draw();
+}
+
 function dashboardOverview(target) {
   const overview=element("div");
   overview.className="dashboard-overview";
   const blocks={};
+  const cards={};
+  const toolbar=element("div");
+  toolbar.className="dashboard-toolbar";
+  const views=element("div");
+  views.className="dashboard-views";
+  views.setAttribute("role","group");
+  views.setAttribute("aria-label","Dashboardweergave");
+  const groups=[["Alles",null],["Netwerk",["bandwidth","network"]],
+    ["Systeem",["performance","storage"]],["Beheer",["security","backups","incidents"]]];
+  const buttons=groups.map(([label,keys])=>{
+    const button=element("button",label);
+    button.type="button";
+    button.setAttribute("aria-pressed",String(keys===null));
+    button.addEventListener("click",()=>{
+      for(const peer of buttons)peer.setAttribute("aria-pressed",String(peer===button));
+      for(const [key,card] of Object.entries(cards))card.hidden=Boolean(keys&&!keys.includes(key));
+    });
+    return button;
+  });
+  const date=element("time");
+  const now=new Date();
+  date.dateTime=now.toISOString();
+  date.textContent=new Intl.DateTimeFormat("nl-NL",{weekday:"long",day:"numeric",month:"long"}).format(now);
+  views.append(...buttons);
+  toolbar.append(views,date);
+  const highlights=element("div");
+  highlights.className="dashboard-highlights";
+  const indicators={};
+  for(const [key,label] of [["security","Kritiek en hoog"],["network","Actieve meetbronnen"],
+    ["performance","CPU-belasting"],["backups","Laatste back-up"]]){
+    const link=element("a");
+    link.href="#"+key;
+    link.className="dashboard-highlight";
+    link.dataset.metric=key;
+    const value=element("strong","—");
+    const detail=element("small","Laden…");
+    const title=element("span",label);
+    const badge=element("span");
+    badge.className="dashboard-highlight-icon";
+    badge.append(icon(key));
+    link.append(badge,title,value,detail);
+    highlights.append(link);
+    indicators[key]=[value,detail];
+  }
+  target.append(toolbar,highlights);
+  function indicator(key,value,detail){
+    if(!indicators[key])return;
+    indicators[key][0].textContent=value;
+    indicators[key][1].textContent=detail;
+  }
   for(const [key,title,linkLabel] of [["security","Beveiliging","Bevindingen bekijken"],
     ["network","Netwerkgezondheid","Netwerk openen"],["performance","Systeemprestaties","Prestaties openen"],
     ["storage","Opslag","Opslag openen"],["backups","Back-ups","Back-ups openen"],
-    ["incidents","Collectorstatus","Diagnostiek openen"],["migration","Migratie","Migratie openen"]]){
+    ["incidents","Meetbronnen","Logboek openen"]]){
     const card=element("article");
     card.className="dashboard-overview-card";
     const heading=element("h2",title);
@@ -2489,10 +2600,16 @@ function dashboardOverview(target) {
     card.append(header,body);
     overview.append(card);
     blocks[key]=body;
+    cards[key]=card;
+    card.dataset.module=key;
   }
   target.append(overview);
   function evidence(key,collect){
-    collect().catch(()=>{if(overview.isConnected)blocks[key].replaceChildren(element("p","Metingen niet beschikbaar."));});
+    collect().catch(()=>{
+      if(!overview.isConnected)return;
+      blocks[key].replaceChildren(element("p","Metingen niet beschikbaar."));
+      indicator(key,"—","Geen metingen");
+    });
   }
   const whole=new Intl.NumberFormat("nl-NL");
   function headline(body,value,label){
@@ -2508,6 +2625,8 @@ function dashboardOverview(target) {
     const totals=levels.map(([key,label])=>({label,count:verified.reduce((sum,app)=>sum+(app.counts[key]||0),0)}));
     headline(blocks.security,verified.length?whole.format(totals.reduce((sum,row)=>sum+row.count,0)):"—",
       verified.length+" van "+report.apps.length+" apps met gekoppelde scan");
+    indicator("security",verified.length?whole.format(totals[0].count+totals[1].count):"—",
+      verified.length?verified.length+" gekoppelde apps":"Geen gekoppelde scan");
     if(verified.length)blocks.security.append(measurementChart("Bevindingen per ernst",totals,[{key:"count",label:"Bevindingen"}],value=>whole.format(value),"bar",true));
   });
   evidence("network",async()=>{
@@ -2515,6 +2634,7 @@ function dashboardOverview(target) {
     const checks=await Promise.all(paths.map(async ([name,path])=>[name,await getJSON(path).catch(()=>null)]));
     if(!overview.isConnected)return;
     const healthy=checks.filter(([,row])=>row?.status==="reported").length;
+    indicator("network",checks.some(([,row])=>row) ? healthy+" / "+checks.length : "—","NextDNS · OpenWrt · modem");
     headline(blocks.network,healthy+" / "+checks.length,"Meetbronnen met volledige metingen");
     const states=element("ul");
     states.className="dashboard-sources";
@@ -2538,10 +2658,12 @@ function dashboardOverview(target) {
   });
   const bandwidth=element("article");
   bandwidth.className="dashboard-traffic";
+  cards.bandwidth=bandwidth;
   const header=element("div");
   header.className="dashboard-overview-heading";
   const trafficLink=element("a","Bandbreedte openen");
   trafficLink.href="#bandwidth";
+  trafficLink.className="dashboard-chart-link";
   header.append(element("h2","Dataverkeer"),trafficLink);
   const trafficBody=element("div");
   bandwidth.append(header,trafficBody);
@@ -2552,11 +2674,9 @@ function dashboardOverview(target) {
       getJSON("api/performance").catch(()=>null),getJSON("api/performance/history").catch(()=>null),
     ]);
     if(!overview.isConnected)return;
-    const body=blocks.performance;
-    headline(body,Number.isFinite(current?.cpu)?formatPercent(current.cpu):"—","CPU-belasting");
-    body.append(element("p","RAM "+(Number.isFinite(current?.ram?.percent)?formatPercent(current.ram.percent):"—")+
-      " · Swap "+(Number.isFinite(current?.swap?.percent)?formatPercent(current.swap.percent):"—")));
-    if(history?.samples?.length)body.append(performanceChart(history.samples));
+    indicator("performance",Number.isFinite(current?.cpu)?formatPercent(current.cpu):"—",
+      Number.isFinite(current?.ram?.percent)?"RAM "+formatPercent(current.ram.percent):"Geen RAM-meting");
+    dashboardPerformance(blocks.performance,current,history?.samples||[]);
   });
   evidence("storage",async()=>{
     const [data,smart]=await Promise.all([getJSON("api/storage"),getJSON("api/storage/smart").catch(()=>null)]);
@@ -2577,31 +2697,63 @@ function dashboardOverview(target) {
   evidence("backups",async()=>{
     const data=await getJSON("api/backups");
     if(!overview.isConnected)return;
-    const rows=data.backups.slice().sort((a,b)=>Date.parse(a.date)-Date.parse(b.date));
+    const rows=data.backups.filter(row=>Number.isFinite(Date.parse(row.date)))
+      .sort((a,b)=>Date.parse(a.date)-Date.parse(b.date));
     const latest=rows.at(-1);
     headline(blocks.backups,data.status==="unavailable"?"—":whole.format(rows.length),"Gerapporteerde back-ups");
-    if(latest)blocks.backups.append(element("p","Laatste back-up · "+new Date(latest.date).toLocaleString("nl-NL")));
-    if(rows.length)blocks.backups.append(measurementChart("Back-upgrootte",rows.map(row=>({label:row.date.slice(0,10),size:row.size_mb})),
-      [{key:"size",label:"Grootte"}],value=>whole.format(value)+" MB","line",true));
+    const lastDate=Date.parse(latest?.date);
+    indicator("backups",Number.isFinite(lastDate)?new Intl.DateTimeFormat("nl-NL",{day:"numeric",month:"short"}).format(lastDate):"—",
+      data.status==="unavailable"?"Back-ups niet bereikbaar":rows.length+" in Home Assistant");
+    if(rows.length){
+      const list=element("ul");
+      list.className="dashboard-sources dashboard-collector-list";
+      for(const row of rows.slice(-4).reverse()){
+        const item=element("li");
+        const time=element("time",new Date(row.date).toLocaleString("nl-NL",{dateStyle:"medium",timeStyle:"short"}));
+        time.dateTime=new Date(row.date).toISOString();
+        const kind={full:"Volledig",partial:"Gedeeltelijk"}[row.type]||"Onbekend type";
+        const detail=element("span",kind+(Number.isFinite(row.size_mb)?" · "+formatBytes(row.size_mb*1024**2):""));
+        item.append(time,detail);
+        list.append(item);
+      }
+      blocks.backups.append(list);
+    }
   });
   evidence("incidents",async()=>{
-    const {entries}=await getJSON("api/incidents");
+    const data=await getJSON("api/incidents");
     if(!overview.isConnected)return;
-    const pending=entries.filter(row=>row.status!=="reported");
-    headline(blocks.incidents,whole.format(pending.length),"Bronnen met een afwijkende status");
+    const routes={Bandwidth:"bandwidth",Network:"network",NextDNS:"network",OpenWrt:"network",Zyxel:"network",
+      Performance:"performance",Storage:"storage",Backups:"backups"};
+    const rows=data.entries.map(row=>({
+      ...row,
+      historyOnly:data.bandwidth_import_active&&["Bandwidth","Network"].includes(row.source)&&row.status==="unavailable",
+    }));
+    const attention=rows.filter(row=>!row.historyOnly&&!["reported","not_configured","not_connected"].includes(row.status));
+    const select=element("select");
+    select.setAttribute("aria-label","Meetbronnen filteren");
+    for(const [key,label] of [["attention","Vraagt aandacht ("+attention.length+")"],["all","Alle meetbronnen ("+rows.length+")"]]){
+      const option=element("option",label);
+      option.value=key;
+      select.append(option);
+    }
     const list=element("ul");
-    list.className="dashboard-sources";
-    for(const entry of pending.slice(0,5))list.append(element("li",entry.source+" · "+statusText(entry.status)));
-    if(pending.length)blocks.incidents.append(list);
-  });
-  evidence("migration",async()=>{
-    const {sources}=await getJSON("api/migration");
-    if(!overview.isConnected)return;
-    headline(blocks.migration,whole.format(sources.filter(item=>item.status==="detected").length),"Gedetecteerde migratiebronnen");
-    const list=element("ul");
-    list.className="dashboard-sources";
-    for(const item of sources)list.append(element("li",item.source+" · "+(item.version||statusText(item.status))));
-    if(sources.length)blocks.migration.append(list);
+    list.className="dashboard-sources dashboard-collector-list";
+    const empty=element("p");
+    function show(){
+      const entries=select.value==="all"?rows:attention;
+      empty.hidden=entries.length>0;
+      empty.textContent=rows.length?"Geen afwijkende statussen gemeld.":"Geen meetbronnen gerapporteerd.";
+      list.replaceChildren(...entries.map(row=>{
+        const item=element("li");
+        const label=element("span",row.historyOnly?"Geïmporteerde historie":statusText(row.status));
+        label.dataset.state=row.historyOnly?"history":row.status;
+        item.append(networkLink(row.source,routes[row.source]||"incidents"),label);
+        return item;
+      }));
+    }
+    select.addEventListener("change",show);
+    blocks.incidents.replaceChildren(select,list,empty);
+    show();
   });
 }
 function renderPage(force=false){
@@ -2617,9 +2769,7 @@ function renderPage(force=false){
   target.replaceChildren();
   if(!selected){
     dashboardOverview(target);
-    const grid=element("div");grid.className="dashboard-grid";
-    for(const module of inventory){const link=element("a");link.className="dashboard-card";link.href="#"+module.key;link.append(icon(module.key),element("strong",module.label),status(module));grid.append(link);}
-    target.append(grid);
+
   }else{
     const section=element("section");section.id="module-"+selected.key;
     if(selected.status&&!["security","migration","network","incidents","performance"].includes(next))section.append(status(selected));
