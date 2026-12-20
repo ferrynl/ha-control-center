@@ -2,48 +2,33 @@
 
 ## Version 1.0
 
-The first stable release is [1.0.1](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.1). Physical HAOS follow-up remains tracked for individual integrations. [#92](https://github.com/ferrynl/ha-control-center/issues/92) tracks stable promotion. See the [version 1 acceptance checklist](HAOS_RELEASE_CHECKLIST.md#version-10-acceptance) for field evidence, known implementation gaps and the next step for every open issue.
-
-The operator confirmed the HA Bandwidth import and stopped the source app. Both imports and the imported performance history are visible on physical HAOS. Direct OpenWrt counters are available. RC3 stores measured OpenWrt traffic deltas independently of HA Bandwidth. Live accumulation was confirmed by the operator. Restart retention remains tracked in [#96](https://github.com/ferrynl/ha-control-center/issues/96). Modem readings, continuity across a restart and rollback/restore still need evidence. [#94](https://github.com/ferrynl/ha-control-center/issues/94)
-
-[#100](https://github.com/ferrynl/ha-control-center/issues/100) tracks automatic source selection and live Dashboard refresh after the HA Bandwidth cutover. [#102](https://github.com/ferrynl/ha-control-center/issues/102) tracks restoring access to the import when switching views.
+[1.0.2](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.2) is the current stable release. The first stable release, 1.0.1, completed [#92](https://github.com/ferrynl/ha-control-center/issues/92). Both history imports, live OpenWrt accumulation and the selected Zyxel WAN sensors have been confirmed on physical HAOS.
 
 ## Open work
 
-- [x] Make NextDNS IPv6 probes optional for IPv4-only networks. [#115](https://github.com/ferrynl/ha-control-center/issues/115)
-
-- [ ] Target early 2027 for retiring migration tools. Confirm that outstanding transfers are complete and that previously imported history stays accessible before removing the UI and endpoints. Migration is accessible under Settings in the meantime. [#112](https://github.com/ferrynl/ha-control-center/issues/112)
-
-- [x] Focus the home dashboard on measurements, filtered views and collector diagnostics. [#109](https://github.com/ferrynl/ha-control-center/issues/109)
-
-- [x] Add an offline check for bundled Python source to the Security page. [#106](https://github.com/ferrynl/ha-control-center/issues/106)
-
-- [ ] Review the December 20 Semgrep findings against the exact scanned revision and verify the source-review workflow. [#104](https://github.com/ferrynl/ha-control-center/issues/104)
-
-
-Validate the upgrade and retained history on physical Home Assistant OS first. Then complete hardware and collector acceptance before expanding the stable release scope.
-
-### Physical HAOS and migration
-
-- [ ] [#36 [Phase 5] Post-migration HAOS acceptance and history continuity](https://github.com/ferrynl/ha-control-center/issues/36)
-- [ ] [#6 [Migration] Preserve both applications' history and settings](https://github.com/ferrynl/ha-control-center/issues/6)
-- [ ] [#26 Large HA Bandwidth database migration without loss](https://github.com/ferrynl/ha-control-center/issues/26)
-- [ ] [#4 [Integration] HA Bandwidth network module](https://github.com/ferrynl/ha-control-center/issues/4)
-- [ ] [#56 Verify OpenWrt and modem settings on physical HAOS](https://github.com/ferrynl/ha-control-center/issues/56)
-
-### Storage, backups and hardware
-
-- [ ] [#1 [Storage] Separate app storage, Docker layers and backup sizes](https://github.com/ferrynl/ha-control-center/issues/1)
-- [ ] [#2 [Hardware] SMART collector diagnostics and real disk access](https://github.com/ferrynl/ha-control-center/issues/2)
-- [ ] [#3 [Storage] Per-app history and database growth](https://github.com/ferrynl/ha-control-center/issues/3)
-
-### Dashboards and operational diagnostics
-
-- [ ] [#8 [UI] Unified Home Control Center dashboard](https://github.com/ferrynl/ha-control-center/issues/8)
-- [ ] [#23 [Health] Connect network health page](https://github.com/ferrynl/ha-control-center/issues/23)
-- [ ] [#24 [Diagnostics] Connect logs and incidents page](https://github.com/ferrynl/ha-control-center/issues/24)
+| Ticket | Remaining work |
+| --- | --- |
+| [#36](https://github.com/ferrynl/ha-control-center/issues/36) | Physical HAOS follow-up for migration settings, rollback and restore, responsive Ingress, network settings after restart and live Performance continuity. |
+| [#96](https://github.com/ferrynl/ha-control-center/issues/96) | Physical WAN verification of dashboard refresh, switching to imported traffic and retention across restart. |
+| [#6](https://github.com/ferrynl/ha-control-center/issues/6) | Finish migration settings and recovery acceptance for both source apps. |
+| [#26](https://github.com/ferrynl/ha-control-center/issues/26) | Verify the large source schema and coverage, and finish migration progress and cancellation. |
+| [#112](https://github.com/ferrynl/ha-control-center/issues/112) | Retire the migration tools in early 2027 after confirming outstanding transfers and continued access to imported history. |
+| [#4](https://github.com/ferrynl/ha-control-center/issues/4) | Complete remaining HA Bandwidth parity for network topology and device coverage. |
+| [#23](https://github.com/ferrynl/ha-control-center/issues/23) | Add direct network ping measurements and verify retained health history on physical HAOS. |
+| [#24](https://github.com/ferrynl/ha-control-center/issues/24) | Add sanitized router and app log history and cross-source incident correlation. |
+| [#1](https://github.com/ferrynl/ha-control-center/issues/1) | Verify per-app storage, Docker layers and backup accounting against an actual HAOS installation. |
+| [#2](https://github.com/ferrynl/ha-control-center/issues/2) | Verify SMART device discovery and permissions against physical disks. |
+| [#3](https://github.com/ferrynl/ha-control-center/issues/3) | Check database-only growth and history retention on physical HAOS. |
+| [#104](https://github.com/ferrynl/ha-control-center/issues/104) | Review the individual Semgrep findings against the scanned revision. Report import and the advisory workflow are shipped. |
+| [#82](https://github.com/ferrynl/ha-control-center/issues/82) | Define scope and acceptance criteria for the proposed operator workflows below. |
 
 ## Completed work
+
+- [x] Make NextDNS IPv6 probes optional in 1.0.2. [#115](https://github.com/ferrynl/ha-control-center/issues/115)
+- [x] Ship the responsive and focused dashboard in 1.0.1. [#8](https://github.com/ferrynl/ha-control-center/issues/8), [#109](https://github.com/ferrynl/ha-control-center/issues/109)
+- [x] Ship and verify OpenWrt and Zyxel sensor-mode readings on physical HAOS. [#56](https://github.com/ferrynl/ha-control-center/issues/56)
+- [x] Restore live Performance refresh, automatic WAN refresh and access to imported traffic. [#98](https://github.com/ferrynl/ha-control-center/issues/98), [#100](https://github.com/ferrynl/ha-control-center/issues/100), [#102](https://github.com/ferrynl/ha-control-center/issues/102)
+- [x] Add an offline check for bundled Python source to the Security page. [#106](https://github.com/ferrynl/ha-control-center/issues/106)
 
 ### Security and release quality
 
