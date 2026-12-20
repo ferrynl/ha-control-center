@@ -122,6 +122,8 @@ class Handler(BaseHTTPRequestHandler):
                 if len(raw) != length:
                     raise ValueError
                 saved = self.connection_settings[self.path].save(json.loads(raw))
+                if self.path == "/api/network/modem/settings":
+                    self.zyxel.refresh.set()
             except (OSError, ValueError, RecursionError):
                 self.send_error(400, "Invalid network settings")
                 return
@@ -553,6 +555,7 @@ if __name__ == "__main__":
             server.serve_forever()
         finally:
             stop.set()
+            Handler.zyxel.refresh.set()
             for collector in collectors:
                 collector.join(12)
 

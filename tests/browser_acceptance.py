@@ -101,7 +101,10 @@ def route(request):
         request.fulfill(json={"status": "unavailable"})
     elif name == "api/network/dns":
         request.fulfill(json={"status":"reported","results":[{"method":"doh","sent":6,"received":5,"avg_ms":12,"jitter_ms":2}]})
-    elif name in ("api/network/router","api/network/zyxel"):
+    elif name == "api/network/zyxel":
+        request.fulfill(json={"status":"partial","interfaces":[{"name":"Home Assistant WAN-sensoren","rx":1024,"tx":None}],
+                              "sensor_errors":{"tx":"Sensor bestaat niet in Home Assistant."}})
+    elif name == "api/network/router":
         request.fulfill(json={"status":"unavailable"})
     elif name == "api/network/health-history":
         request.fulfill(json={"status": "reported", "samples": [
@@ -341,7 +344,7 @@ with sync_playwright() as p:
         modem.get_by_label("Downloadsensor").fill("sensor.modem_rx")
         modem.get_by_label("Uploadsensor").fill("sensor.modem_tx")
         modem.get_by_role("button", name="Instellingen opslaan").click()
-        modem.get_by_text("Opgeslagen. Nieuwe meting binnen één minuut.").wait_for()
+        modem.get_by_text("Opgeslagen. Een nieuwe modemmeting is aangevraagd.").wait_for()
         navigate("security")
         page.get_by_role("heading", name="Central CVE inventory").wait_for()
         page.get_by_text("Procesbeveiliging · niet beschikbaar", exact=True).wait_for()
@@ -417,7 +420,13 @@ with sync_playwright() as p:
         security.get_by_role("button", name="Alle bevindingen wissen").click()
         security.get_by_text("Alle opgeslagen CVE-bevindingen zijn gewist.", exact=False).wait_for()
 
-        navigate("migration")
+        navigate("network")
+        page.get_by_text("Upload · Sensor bestaat niet in Home Assistant.").wait_for()
+        page.get_by_role("row").filter(has_text="Home Assistant WAN-sensoren").get_by_role("cell",name="1,02 kB",exact=True).wait_for()
+        navigate("network-settings")
+        assert page.locator('#navigation a[href="#migration"]').count()==0
+        page.get_by_role("link",name="Migratie",exact=True).click()
+        assert page.locator('#navigation a[href="#network-settings"]').get_attribute("aria-current")=="page"
         page.get_by_role("button", name="Prepare selected source").wait_for()
         page.get_by_role("link", name="Geïmporteerd verkeer bekijken").wait_for()
         navigate("health")

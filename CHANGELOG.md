@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep Migration under Settings and preserve existing bookmarks. [#112](https://github.com/ferrynl/ha-control-center/issues/112)
+- Show available Zyxel modem sensor counters and report read failures per direction. Accept data-size counters with Home Assistant's measurement state class and request a new sample after saving. [#111](https://github.com/ferrynl/ha-control-center/issues/111)
+
 - Rework the home dashboard with key measurements, view filters, interactive system history and a collector attention filter. Remove migration and duplicate navigation cards. [#109](https://github.com/ferrynl/ha-control-center/issues/109)
 
 ## 1.0.0-rc.7

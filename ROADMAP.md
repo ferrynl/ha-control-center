@@ -10,6 +10,8 @@ The operator confirmed the HA Bandwidth import and stopped the source app. Both 
 
 ## Open work
 
+- [ ] Target early 2027 for retiring migration tools. Confirm that outstanding transfers are complete and that previously imported history stays accessible before removing the UI and endpoints. Migration is accessible under Settings in the meantime. [#112](https://github.com/ferrynl/ha-control-center/issues/112)
+
 - [x] Focus the home dashboard on measurements, filtered views and collector diagnostics. [#109](https://github.com/ferrynl/ha-control-center/issues/109)
 
 - [x] Add an offline check for bundled Python source to the Security page. [#106](https://github.com/ferrynl/ha-control-center/issues/106)

@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from .supervisor import get_json
 
 def supervisor_get(path):
-    return get_json(path,None)
+    return get_json(path, None, report_http_error=True)
 
 UNITS = {"B": 1, "kB": 1000, "MB": 1000**2, "GB": 1000**3, "TB": 1000**4,
          "KiB": 1024, "MiB": 1024**2, "GiB": 1024**3, "TiB": 1024**4}
@@ -20,16 +20,20 @@ ENTITY = re.compile(r"sensor\.[a-z0-9_]+")
 
 
 def counter_bytes(state, entity):
-    attributes = state.get("attributes") or {}
+    if not isinstance(state, dict):
+        raise ValueError(f"Home Assistant geeft geen geldige status voor {entity}.")
+    attributes = state.get("attributes")
+    if not isinstance(attributes, dict):
+        attributes = {}
     unit = attributes.get("unit_of_measurement")
-    if unit not in UNITS or attributes.get("state_class") == "measurement":
+    if not isinstance(unit, str) or unit not in UNITS:
         raise ValueError(f"{entity} moet een cumulatieve datateller zijn met een eenheid zoals B, MB of GiB.")
     try:
         value = Decimal(state.get("state", "unavailable"))
         if not value.is_finite() or not 0 <= value < Decimal(2**63) / UNITS[unit]:
             raise ValueError
         return int(value * UNITS[unit])
-    except (InvalidOperation, ValueError):
+    except (InvalidOperation, TypeError, ValueError):
         raise ValueError(f"{entity} is tijdelijk niet beschikbaar.") from None
 
 
