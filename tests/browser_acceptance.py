@@ -344,7 +344,7 @@ with sync_playwright() as p:
         modem.get_by_label("Downloadsensor").fill("sensor.modem_rx")
         modem.get_by_label("Uploadsensor").fill("sensor.modem_tx")
         modem.get_by_role("button", name="Instellingen opslaan").click()
-        modem.get_by_text("Opgeslagen. Nieuwe meting binnen één minuut.").wait_for()
+        modem.get_by_text("Opgeslagen. Een nieuwe modemmeting is aangevraagd.").wait_for()
         navigate("security")
         page.get_by_role("heading", name="Central CVE inventory").wait_for()
         page.get_by_text("Procesbeveiliging · niet beschikbaar", exact=True).wait_for()
