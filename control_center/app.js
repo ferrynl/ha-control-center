@@ -1646,6 +1646,41 @@ function readSemgrepReport(text){
   }),errors:0};
 }
 
+function builtinSourceReview(section){
+  const panel=element("div");
+  panel.className="connection-settings";
+  const scan=element("button","Broncode controleren");
+  scan.type="button";
+  const message=element("p");
+  message.setAttribute("role","status");
+  const results=element("div");
+  scan.addEventListener("click",async()=>{
+    scan.disabled=true;
+    message.textContent="Python-broncode controleren…";
+    results.replaceChildren();
+    try{
+      const report=await getJSON("api/security/source-check");
+      message.textContent=report.scanned+" bestanden gecontroleerd · "+report.rules+" regels · "+
+        report.findings.length+(report.findings.length===1?" signaal":" signalen")+" voor beoordeling."+
+        (report.errors.length?" Overgeslagen: "+report.errors.join(", ")+".":"")+
+        (report.scanned===0?" Geen bestanden gecontroleerd.":"");
+      if(report.findings.length){
+        const table=makeTable(["Bestand","Regelnummer","Controleregel","Toelichting"]);
+        report.findings.forEach(row=>addRow(table.rows,[row.file,String(row.line),row.rule,row.message]));
+        results.append(table.wrapper);
+      }
+    }catch{
+      message.textContent="De broncodecontrole is mislukt. Probeer het opnieuw.";
+    }finally{
+      scan.disabled=false;
+    }
+  });
+  panel.append(element("h3","Ingebouwde broncodecontrole"),
+    element("p","Controleert de meegeleverde Python-bestanden van Control Center lokaal op risicopatronen."),
+    scan,message,results);
+  section.append(panel);
+}
+
 function sourceReview(section){
   const panel=element("details");
   panel.className="connection-settings";
@@ -1702,6 +1737,7 @@ async function loadSecurity(section) {
   runtime.className="connection-settings";
   runtime.append(element("summary","Procesbeveiliging"));
   section.append(actions,coverage,runtime);
+  builtinSourceReview(section);
   sourceReview(section);
   loadCveCoverage(coverage,appName,findings.select);
   getJSON("api/security").then(data=>{

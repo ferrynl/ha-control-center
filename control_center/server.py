@@ -39,6 +39,7 @@ from .migration_inventory import inventory as migration_inventory, installed_sou
 from .performance import PerformanceMonitor
 from .source_prepare import prepare_route, source_ingress
 from .runtime_security import collect as runtime_security
+from .source_checks import scan as scan_source
 from .smart_snapshot import read_snapshot
 from .storage_history import StorageHistory
 from .storage_inventory import valid_slug
@@ -338,6 +339,9 @@ class Handler(BaseHTTPRequestHandler):
             kind = "application/json"
         elif path == "/api/performance":
             body = self.encode_json(self.performance.snapshot)
+            kind = "application/json"
+        elif path == "/api/security/source-check":
+            body = self.encode_json(scan_source(ROOT))
             kind = "application/json"
         elif path == "/api/security/scan":
             body = self.encode_json(ask_managed_worker())

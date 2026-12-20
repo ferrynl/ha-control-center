@@ -8,6 +8,8 @@ Supported releases: the current experimental beta only; retain existing standalo
 
 ## Source-code review
 
+**Ingebouwde broncodecontrole** runs on demand against the installed Control Center Python package. It reports direct dynamic SQL, explicit TLS verification changes, subprocess shell use and world-writable modes. Results show the matched file and line and are advisory. Coverage is limited to the built-in rules and the bundled Python source. [#106](https://github.com/ferrynl/ha-control-center/issues/106)
+
 The advisory Semgrep workflow scans the checked-out revision with the public Semgrep default ruleset and publishes a JSON artifact. Its rule coverage can differ from Semgrep Code, including proprietary rules and project-specific configuration. Review findings in context before marking them fixed or dismissing them.
 
 In Security, open the JSON artifact or a Semgrep Code CSV in **Broncodebevindingen · Semgrep**. The report stays in the browser while that page is open. The CVE worker continues to inspect installed packages and images.
