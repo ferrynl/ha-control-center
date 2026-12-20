@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Rework the home dashboard with key measurements, view filters, interactive system history and a collector attention filter. Remove migration and duplicate navigation cards. [#109](https://github.com/ferrynl/ha-control-center/issues/109)
+
 ## 1.0.0-rc.7
 
 - Add on-demand offline static checks for bundled Python source on the Security page. [#106](https://github.com/ferrynl/ha-control-center/issues/106)
