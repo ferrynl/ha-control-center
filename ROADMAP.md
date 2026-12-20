@@ -10,6 +10,9 @@ The operator confirmed the HA Bandwidth import and stopped the source app. Both 
 
 ## Open work
 
+- [ ] Review the December 20 Semgrep findings against the exact scanned revision and verify the source-review workflow. [#104](https://github.com/ferrynl/ha-control-center/issues/104)
+
+
 Validate the upgrade and retained history on physical Home Assistant OS first. Then complete hardware and collector acceptance before expanding the stable release scope.
 
 ### Physical HAOS and migration

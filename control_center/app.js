@@ -1604,6 +1604,83 @@ async function loadCveCoverage(panel, appName, selectApp) {
   }
 }
 
+function semgrepCsv(text){
+  const rows=[];
+  let row=[], field="", quoted=false;
+  for(let index=0;index<text.length;index++){
+    const char=text[index];
+    if(quoted){
+      if(char==='"'&&text[index+1]==='"'){field+='"';index++;}
+      else if(char==='"')quoted=false;
+      else field+=char;
+    }else if(char==='"'&&!field)quoted=true;
+    else if(char===","){row.push(field);field="";}
+    else if(char==="\n"||char==="\r"){
+      if(char==="\r"&&text[index+1]==="\n")index++;
+      row.push(field);
+      if(row.some(Boolean))rows.push(row);
+      row=[];field="";
+    }else field+=char;
+  }
+  if(quoted)throw Error("CSV quote");
+  row.push(field);
+  if(row.some(Boolean))rows.push(row);
+  return rows;
+}
+
+function readSemgrepReport(text){
+  if(text.trimStart().startsWith("{")){
+    const report=JSON.parse(text);
+    if(!Array.isArray(report.results))throw Error("Missing results");
+    return {rows:report.results.map(row=>[row.check_id,row.extra?.severity,row.path,row.start?.line,
+      row.extra?.validation_state||"Te beoordelen"]),errors:Array.isArray(report.errors)?report.errors.length:0};
+  }
+  const [header,...data]=semgrepCsv(text.replace(/^\uFEFF/,""));
+  const names=["Rule Name","Severity","Line Of Code Url","Status"];
+  const columns=names.map(name=>header?.indexOf(name)??-1);
+  if(columns.includes(-1))throw Error("CSV headers");
+  return {rows:data.map(row=>{
+    const location=row[columns[2]]||"";
+    const match=location.match(/^https:\/\/github\.com\/[^/]+\/[^/]+\/blob\/[a-f0-9]{40}\/(.+?)#L(\d+)/i);
+    return [row[columns[0]],row[columns[1]],match?.[1]||location,match?.[2],row[columns[3]]];
+  }),errors:0};
+}
+
+function sourceReview(section){
+  const panel=element("details");
+  panel.className="connection-settings";
+  panel.append(element("summary","Broncodebevindingen · Semgrep"));
+  const description=element("p","Open een Semgrep-CSV of JSON-rapport. Je browser leest het bestand lokaal.");
+  const file=element("input");
+  file.type="file";file.accept=".csv,.json";file.setAttribute("aria-label","Semgrep-rapport openen");
+  const message=element("p");message.setAttribute("role","status");
+  const output=element("div");
+  let generation=0;
+  file.addEventListener("change",async()=>{
+    const request=++generation;
+    const selected=file.files[0];
+    output.replaceChildren();
+    message.textContent="";
+    if(!selected)return;
+    try{
+      if(selected.size>4*1024*1024)throw Error("Report size");
+      const report=readSemgrepReport(await selected.text());
+      if(request!==generation)return;
+      const table=makeTable(["Regel","Ernst","Bestand","Regelnummer","Status"]);
+      for(const row of report.rows.slice(0,250))
+        addRow(table.rows,row.map(value=>typeof value==="string"||Number.isInteger(value)?String(value).slice(0,500):"—"));
+      message.textContent=report.rows.length+" signalen in dit rapport"+
+        (report.rows.length>250?" · eerste 250 getoond":"")+
+        (report.errors?" · "+report.errors+" scanfouten":"")+".";
+      if(report.rows.length)output.append(table.wrapper);
+    }catch{
+      if(request===generation)message.textContent="Kan dit rapport niet lezen. Kies een Semgrep-CSV of JSON van maximaal 4 MiB.";
+    }
+  });
+  panel.append(description,file,message,output);
+  section.append(panel);
+}
+
 async function loadSecurity(section) {
   const storage=await getJSON("api/storage").catch(()=>null);
   if(!section.isConnected)return;
@@ -1625,6 +1702,7 @@ async function loadSecurity(section) {
   runtime.className="connection-settings";
   runtime.append(element("summary","Procesbeveiliging"));
   section.append(actions,coverage,runtime);
+  sourceReview(section);
   loadCveCoverage(coverage,appName,findings.select);
   getJSON("api/security").then(data=>{
     const checks=new Map(data.checks.map(row=>[row.key,row.status]));
