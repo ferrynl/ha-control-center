@@ -8,8 +8,6 @@
 
 | Ticket | Remaining work |
 | --- | --- |
-| [#36](https://github.com/ferrynl/ha-control-center/issues/36) | Physical HAOS follow-up for migration settings, rollback and restore, responsive Ingress, network settings after restart and live Performance continuity. |
-| [#96](https://github.com/ferrynl/ha-control-center/issues/96) | Physical WAN verification of dashboard refresh, switching to imported traffic and retention across restart. |
 | [#6](https://github.com/ferrynl/ha-control-center/issues/6) | Finish migration settings and recovery acceptance for both source apps. |
 | [#26](https://github.com/ferrynl/ha-control-center/issues/26) | Verify the large source schema and coverage, and finish migration progress and cancellation. |
 | [#112](https://github.com/ferrynl/ha-control-center/issues/112) | Retire the migration tools in early 2027 after confirming outstanding transfers and continued access to imported history. |
@@ -23,6 +21,9 @@
 | [#82](https://github.com/ferrynl/ha-control-center/issues/82) | Define scope and acceptance criteria for the proposed operator workflows below. |
 
 ## Completed work
+
+- [x] Record maintainer acceptance of the consolidated physical HAOS follow-up. [#36](https://github.com/ferrynl/ha-control-center/issues/36)
+- [x] Record maintainer acceptance of native OpenWrt WAN refresh, access to imported traffic and restart retention. [#96](https://github.com/ferrynl/ha-control-center/issues/96)
 
 - [x] Make NextDNS IPv6 probes optional in 1.0.2. [#115](https://github.com/ferrynl/ha-control-center/issues/115)
 - [x] Ship the responsive and focused dashboard in 1.0.1. [#8](https://github.com/ferrynl/ha-control-center/issues/8), [#109](https://github.com/ferrynl/ha-control-center/issues/109)
