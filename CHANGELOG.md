@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## [1.0.1](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.1)
+
+- Promote Home Control Center to its first stable release, retaining the existing app identifier for in-place upgrades. [#92](https://github.com/ferrynl/ha-control-center/issues/92)
+
 - Keep Migration under Settings and preserve existing bookmarks. [#112](https://github.com/ferrynl/ha-control-center/issues/112)
 - Show available Zyxel modem sensor counters and report read failures per direction. Accept data-size counters with Home Assistant's measurement state class and request a new sample after saving. [#111](https://github.com/ferrynl/ha-control-center/issues/111)
 

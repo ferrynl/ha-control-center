@@ -46,7 +46,7 @@ The maintainer accepted closure of all seven tracking issues. The table preserve
 
 ## Version 1.0 acceptance
 
-Test 1.0.0-rc.1 in the experimental Home Assistant catalog. Keep both source apps installed during validation. Retain the original exports and a usable backup, and test rollback and restore in a separate HAOS instance or a planned maintenance window. Share screenshots and small summaries with IP addresses, device identifiers, names, credentials and other sensitive values removed where appropriate.
+The maintainer requested stable publication of 1.0.1. The release uses the current app identifier for an in-place upgrade and requires native AMD64 and ARM64 image, bootstrap, migration and vulnerability checks. Physical follow-up in the table remains outstanding where noted. Keep both source apps installed during validation. Retain the original exports and a usable backup, and test rollback and restore in a separate HAOS instance or a planned maintenance window. Share screenshots and small summaries with IP addresses, device identifiers, names, credentials and other sensitive values removed where appropriate.
 
 | Ticket | Current evidence and remaining work | Field evidence to provide |
 | --- | --- | --- |
