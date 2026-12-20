@@ -10,6 +10,8 @@ The operator confirmed the HA Bandwidth import and stopped the source app. Both 
 
 ## Open work
 
+- [x] Make NextDNS IPv6 probes optional for IPv4-only networks. [#115](https://github.com/ferrynl/ha-control-center/issues/115)
+
 - [ ] Target early 2027 for retiring migration tools. Confirm that outstanding transfers are complete and that previously imported history stays accessible before removing the UI and endpoints. Migration is accessible under Settings in the meantime. [#112](https://github.com/ferrynl/ha-control-center/issues/112)
 
 - [x] Focus the home dashboard on measurements, filtered views and collector diagnostics. [#109](https://github.com/ferrynl/ha-control-center/issues/109)

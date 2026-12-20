@@ -9,8 +9,11 @@ class DNSSettings:
     def __init__(self,directory): self.path=Path(directory)/"nextdns.json"
     @staticmethod
     def validate(data):
-        if not isinstance(data,dict) or set(data)-{"profile",*IPV4_RANGES}: raise ValueError("Invalid settings")
-        result={"profile":profile_id(data.get("profile",""))}
+        if not isinstance(data,dict) or set(data)-{"profile","test_ipv6",*IPV4_RANGES}: raise ValueError("Invalid settings")
+        test_ipv6 = data.get("test_ipv6", True)
+        if type(test_ipv6) is not bool:
+            raise ValueError("Invalid IPv6 setting")
+        result={"profile":profile_id(data.get("profile","")), "test_ipv6":test_ipv6}
         if data.get("profile","") and not result["profile"]: raise ValueError("Invalid profile")
         for key in IPV4_RANGES:
             result[key]=ipv4_address(key,data.get(key,""))
@@ -22,12 +25,14 @@ class DNSSettings:
             if len(raw)>4096: raise ValueError()
             return self.validate(json.loads(raw))
         except FileNotFoundError:
-            return {"profile":profile_id(os.environ.get("CC_NEXTDNS_PROFILE","")),**{k:ipv4_address(k,os.environ.get("CC_NEXTDNS_"+k.upper(),"")) for k in IPV4_RANGES}}
+            return {"profile":profile_id(os.environ.get("CC_NEXTDNS_PROFILE","")),"test_ipv6":True,**{k:ipv4_address(k,os.environ.get("CC_NEXTDNS_"+k.upper(),"")) for k in IPV4_RANGES}}
         except (OSError,ValueError,RecursionError): return {"profile":""}
     def public(self):
         data=self.read()
-        return {"configured":bool(data["profile"]),**{k:data.get(k,"") for k in IPV4_RANGES}}
+        return {"configured":bool(data["profile"]),"test_ipv6":data.get("test_ipv6",True),**{k:data.get(k,"") for k in IPV4_RANGES}}
     def save(self,data):
+        if isinstance(data, dict) and "profile" not in data:
+            data = {**data, "profile": self.read()["profile"]}
         data=self.validate(data)
         fd,name=tempfile.mkstemp(dir=self.path.parent)
         try:
