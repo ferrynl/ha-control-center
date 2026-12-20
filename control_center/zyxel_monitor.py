@@ -1,9 +1,10 @@
 """Optional direct Zyxel monitor; never exports credentials or raw modem responses."""
 import os
 import ipaddress
+from threading import Event
 from datetime import datetime,timezone
 from urllib.parse import urlsplit
-from .zyxel_modem import DirectZyxel, modem_reading
+from .zyxel_modem import DirectZyxel, read_counter
 
 def config():
     address=os.environ.get("CC_ZYXEL_URL","")
@@ -23,20 +24,34 @@ class SensorModem:
     def __init__(self, settings):
         self.settings = settings
 
-    def readings(self, *, diagnostics=False):
-        reading = modem_reading(self.settings)
-        return [("Home Assistant WAN-sensoren", *reading[1:])]
+    def sample(self):
+        readings = {"name": "Home Assistant WAN-sensoren"}
+        errors = {}
+        for direction, key in (("rx", "modem_download_entity"), ("tx", "modem_upload_entity")):
+            try:
+                readings[direction] = read_counter(self.settings[key])
+            except ValueError as error:
+                readings[direction] = None
+                errors[direction] = str(error)
+        return {
+            "status": ("unavailable", "partial", "reported")[2 - len(errors)],
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+            "interfaces": [readings] if len(errors) < 2 else [],
+            "sensor_errors": errors,
+        }
 
 
 class ZyxelMonitor:
     def __init__(self, store=None):
         self.store = store
+        self.refresh = Event()
         self.snapshot = {"status": "not_configured", "interfaces": []}
 
     def run(self, stop):
         previous = None
         client = None
         while not stop.is_set():
+            self.refresh.clear()
             try:
                 settings = self.store.collector_config() if self.store else None
                 if settings is None:
@@ -49,8 +64,8 @@ class ZyxelMonitor:
                         factory = SensorModem if "modem_download_entity" in settings else DirectZyxel
                         client = factory(settings)
                         previous = settings
-                    self.snapshot = sample(client)
+                    self.snapshot = client.sample() if isinstance(client, SensorModem) else sample(client)
             except (OSError, ValueError, TypeError, RecursionError):
                 client = previous = None
                 self.snapshot = {"status": "invalid_configuration", "interfaces": []}
-            stop.wait(60)
+            self.refresh.wait(60)

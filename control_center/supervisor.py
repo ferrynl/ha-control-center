@@ -3,6 +3,7 @@ import http.client
 import json
 import os
 import re
+from urllib.error import HTTPError
 
 BANDWIDTH_ENTITY = re.compile(r"sensor\.ha_bandwidth_(?:host|openwrt|modem)_(?:day|week|month|year)_(?:rx|tx)")
 
@@ -19,7 +20,7 @@ def read_bandwidth_state(entity, token=None):
     return get_json("/core/api/states/" + entity, token)
 
 
-def get_json(path, token):
+def get_json(path, token, *, report_http_error=False):
     token = os.environ.get("SUPERVISOR_TOKEN", "") if token is None else token
     if not token:
         return None
@@ -28,11 +29,15 @@ def get_json(path, token):
         conn.request("GET", path, headers={"Authorization":"Bearer "+token, "Accept":"application/json"})
         response = conn.getresponse()
         if response.status != 200:
+            if report_http_error:
+                raise HTTPError(path, response.status, "Supervisor request failed", None, None)
             return None
         raw = response.read(262145)
         if len(raw)>262144:
             return None
         return json.loads(raw)
+    except HTTPError:
+        raise
     except (OSError, ValueError, http.client.HTTPException, RecursionError):
         return None
     finally:

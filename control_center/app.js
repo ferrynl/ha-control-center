@@ -2089,7 +2089,8 @@ async function connectionEditor(section,kind,title){
     if(sensors)sensors.hidden=mode.value!=="sensors";
     save.disabled=mode.value==="environment";
     note.textContent=mode.value==="direct"&&kind==="modem"?
-      "Directe Zyxel-metingen vereisen een vertrouwd HTTPS-certificaat. Gebruik Home Assistant-sensoren als het certificaat niet wordt vertrouwd.":"";
+      "Directe Zyxel-metingen vereisen een vertrouwd HTTPS-certificaat. Gebruik Home Assistant-sensoren als het certificaat niet wordt vertrouwd.":mode.value==="sensors"?
+      "Kies twee oplopende datatellers, bijvoorbeeld in B of GB. De waarden en eventuele leesfouten staan op de netwerkpagina.":"";
     note.hidden=!note.textContent;
   }
   mode.addEventListener("change",visibility);
@@ -2112,7 +2113,7 @@ async function connectionEditor(section,kind,title){
       const response=await fetch(endpoint,{method:"POST",headers:{"X-CC-Network":"save","Content-Type":"application/json"},
         body:JSON.stringify(data),signal:AbortSignal.timeout(6000)});
       if(!response.ok)throw Error();
-      message.textContent="Opgeslagen. Nieuwe meting binnen één minuut.";
+      message.textContent=kind==="modem"?"Opgeslagen. Een nieuwe modemmeting is aangevraagd.":"Opgeslagen. Nieuwe meting binnen één minuut.";
     }catch{message.textContent="Opslaan mislukt. Controleer het LAN-adres en de ingevulde velden.";}
     finally{inputs.password.value="";visibility();}
   });
@@ -2139,7 +2140,10 @@ function networkPanel(parent,title){
 }
 
 async function loadNetworkSettings(section){
-  section.append(networkLink("Terug naar Network & devices","network"));
+  const shortcuts=element("div");
+  shortcuts.className="network-controls module-toolbar";
+  shortcuts.append(networkLink("Netwerk & apparaten","network"),networkLink("Migratie","migration"));
+  section.append(shortcuts,element("h2","Netwerkinstellingen"));
   connectionEditor(section,"router","OpenWrt-router instellen");
   connectionEditor(section,"modem","Modem instellen");
   const panel=networkPanel(section,"NextDNS instellen");
@@ -2287,6 +2291,14 @@ async function loadNetwork(section){
     if(label==="OpenWrt-router"&&value?.status==="reported"){
       card.append(element("p","Cumulatieve WAN-tellers"),element("p","Download "+trafficBytes(value.rx)+" · Upload "+trafficBytes(value.tx)));
     }
+    if(label==="Modem"&&Object.keys(value?.sensor_errors||{}).length){
+      const diagnostics=element("ul");
+      for(const [key,direction] of [["rx","Download"],["tx","Upload"]]){
+        const error=value.sensor_errors[key];
+        if(error)diagnostics.append(element("li",direction+" · "+error));
+      }
+      card.append(diagnostics,networkLink("Modeminstellingen openen","network-settings"));
+    }
     if(label==="Modem"&&value?.interfaces?.length){
       card.append(element("p","Cumulatieve tellers per interface"));
       const table=makeTable(["Interface","Download","Upload"]);
@@ -2431,16 +2443,16 @@ async function loadIncidents(section){
 }
 
 const icons = {dashboard:"▦",network:"◎","network-settings":"⚙",bandwidth:"⇅",security:"◇",performance:"↗",storage:"▤",backups:"◫",health:"♡",incidents:"≡",migration:"⚙"};
-const networkSettingsPage={key:"network-settings",label:"Netwerkinstellingen"};
+const networkSettingsPage={key:"network-settings",label:"Instellingen"};
 const moduleLinks={
   bandwidth:[["Network & devices","network"]],
   security:[["Logs & incidents","incidents"]],
   performance:[["Storage & SMART","storage"]],
   storage:[["Performance","performance"],["Backups","backups"]],
-  backups:[["Storage & SMART","storage"],["Migration","migration"]],
+  backups:[["Storage & SMART","storage"]],
   health:[["Network & devices","network"],["Logs & incidents","incidents"]],
   incidents:[["Health center","health"],["Security checks","security"]],
-  migration:[["Backups","backups"]]
+  migration:[["Instellingen","network-settings"],["Backups","backups"]]
 };
 const loaders = {health:loadHealth,incidents:loadIncidents,network:loadNetwork,"network-settings":loadNetworkSettings,migration:loadMigration,performance:loadPerformance,security:loadSecurity,bandwidth:loadBandwidth,backups:loadBackups,storage:section=>{loadStorage(section);loadSmart(section);}};
 let inventory = [], active = "", routeGeneration = 0;
@@ -2759,13 +2771,14 @@ function dashboardOverview(target) {
 function renderPage(force=false){
   const key=location.hash.slice(1).replace(/^module-/,"");
   const selected=key===networkSettingsPage.key?networkSettingsPage:inventory.find(item=>item.key===key);
+  const navigationKey=key==="migration"?networkSettingsPage.key:selected?.key||"dashboard";
   const next=selected?.key||"dashboard";
   if(!force&&active===next)return;
   active=next;++routeGeneration;
   const target=document.getElementById("modules");
   const nav=document.getElementById("navigation");
-  for(const link of nav.querySelectorAll("a")){if(link.getAttribute("href")==="#"+next)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");}
-  document.getElementById("page-title").textContent=selected?.label||"Dashboard";
+  for(const link of nav.querySelectorAll("a")){if(link.getAttribute("href")==="#"+navigationKey)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");}
+  document.getElementById("page-title").textContent=next==="migration"?"Migratie":selected?.label||"Dashboard";
   target.replaceChildren();
   if(!selected){
     dashboardOverview(target);
@@ -2794,7 +2807,7 @@ async function load(){
   try{
     const data=await getJSON("api/overview");inventory=data.modules;
     document.getElementById("version").textContent=data.version;
-    const nav=document.getElementById("navigation");nav.replaceChildren(moduleLink({key:"dashboard",label:"Dashboard"}),...inventory.map(moduleLink),moduleLink(networkSettingsPage));
+    const nav=document.getElementById("navigation");nav.replaceChildren(moduleLink({key:"dashboard",label:"Dashboard"}),...inventory.filter(item=>item.key!=="migration").map(moduleLink),moduleLink(networkSettingsPage));
     renderPage(true);
   }catch{target.textContent="Module inventory unavailable";}
 }

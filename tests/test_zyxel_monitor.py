@@ -1,6 +1,8 @@
+import json
 import unittest
-from control_center.zyxel_modem import cellular_counters
-from control_center.zyxel_monitor import sample
+from unittest.mock import Mock, patch
+from control_center.zyxel_modem import cellular_counters, read_counter
+from control_center.zyxel_monitor import SensorModem, sample
 class Tests(unittest.TestCase):
     def test_counters(self):
         data={"ipIface":[{"Name":"WAN","X_ZYXEL_SrvName":"Cellular WAN "+str(i)} for i in (1,2)],"ipIfaceSt":[{"BytesReceived":0,"BytesSent":20},{"BytesReceived":10,"BytesSent":40}]}
@@ -16,3 +18,27 @@ class Tests(unittest.TestCase):
         class Client:
             def readings(self,**kwargs):raise ImportError()
         self.assertEqual(sample(Client())["status"],"dependency_missing")
+
+class SensorModemTests(unittest.TestCase):
+    def test_partial_reading_keeps_download_and_reports_missing_upload(self):
+        modem = SensorModem({"modem_download_entity": "sensor.modem_rx",
+                             "modem_upload_entity": "sensor.modem_tx"})
+        reading = {"state": "2.5", "attributes": {"unit_of_measurement": "GB", "state_class": "measurement"}}
+        with patch.dict("os.environ", {"SUPERVISOR_TOKEN": "fixture"}), patch(
+            "control_center.supervisor.http.client.HTTPConnection",
+        ) as connection:
+            connection.return_value.getresponse.side_effect = [
+                Mock(status=200, read=Mock(return_value=json.dumps(reading).encode())),
+                Mock(status=404),
+            ]
+            result = modem.sample()
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["interfaces"][0]["rx"], 2_500_000_000)
+        self.assertIsNone(result["interfaces"][0]["tx"])
+        self.assertIn("bestaat niet", result["sensor_errors"]["tx"])
+
+    def test_unavailable_state_is_reported_as_a_sensor_error(self):
+        with patch.dict("os.environ", {"SUPERVISOR_TOKEN": "fixture"}), patch(
+            "control_center.zyxel_modem.supervisor_get", return_value=None,
+        ), self.assertRaisesRegex(ValueError, "geen geldige status"):
+            read_counter("sensor.modem_rx")
