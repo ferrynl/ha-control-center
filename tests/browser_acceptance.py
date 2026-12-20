@@ -325,6 +325,15 @@ with sync_playwright() as p:
         page.get_by_role("heading", name="Central CVE inventory").wait_for()
         page.get_by_text("Procesbeveiliging · niet beschikbaar", exact=True).wait_for()
         security = page.locator("#module-security")
+        security.get_by_text("Broncodebevindingen · Semgrep", exact=True).click()
+        report = security.get_by_label("Semgrep-rapport openen")
+        report.set_input_files({"name":"report.csv","mimeType":"text/csv","buffer":
+            b'Rule Name,Severity,Line Of Code Url,Status,Rule Description\r\n"example.rule",High,control_center/example.py,Open,"A note,\r\nwith a newline"\r\n'})
+        security.get_by_role("cell", name="example.rule", exact=True).wait_for()
+        report.set_input_files({"name":"report.json","mimeType":"application/json","buffer":
+            b'{"results":[{"check_id":"example.json","path":"example.py","start":{"line":2},"extra":{"severity":"WARNING"}}],"errors":[]}'})
+        security.get_by_role("cell", name="example.json", exact=True).wait_for()
+        security.get_by_text("Broncodebevindingen · Semgrep", exact=True).click()
         assert security.get_by_role("heading", name="Imported Security Center observations").count() == 0
         assert security.get_by_role("columnheader", name="Observed at").count() == 0
         assert security.get_by_text("Onvolledig", exact=False).count() == 0
