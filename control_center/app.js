@@ -533,6 +533,18 @@ async function loadBandwidth(section, {summary=false}={}) {
       output.append(element("p","De IP-collector meldt zich niet. Installeer en start Control Center Traffic Worker in de Home Assistant-appwinkel."));
     if(report.native_device&&report.collector_active===false)
       output.append(element("p","OpenWrt meldt geen apparaattellers. Controleer of Bandwidth Monitor (nlbwmon) draait en het ingestelde account deze gegevens mag lezen."));
+    if(report.native_app&&report.collector){
+      const collector=report.collector;
+      const messages={
+        starting:"Apps ophalen bij Home Assistant Supervisor…",
+        inventory_unavailable:"Control Center kan de applijst van Home Assistant Supervisor niet ophalen.",
+        storage_error:"Control Center kan de appmetingen niet opslaan.",
+        checked:collector.running===0?"Supervisor meldt geen draaiende apps.":
+          `${collector.sampled} van ${collector.running} draaiende apps leveren netwerktellers op. `+
+          `${collector.stats_unavailable} zonder leesbare statistieken · ${collector.zero_counters} met alleen nultellers.`
+      };
+      output.append(element("p",messages[collector.status]));
+    }
     if(report.native_app){
       output.append(element("p","Netwerkverkeer van apps met eigen Supervisor-tellers, inclusief lokaal verkeer. App-bestemmingen worden niet door Supervisor gemeten."));
     }

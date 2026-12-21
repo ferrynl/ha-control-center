@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Retry app traffic collection through the regular Supervisor statistics endpoint when a one-shot sample is unusable, and show collection status in the Apps tab. [#4](https://github.com/ferrynl/ha-control-center/issues/4)
 
 ## [1.0.4](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.4)
 

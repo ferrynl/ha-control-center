@@ -14,9 +14,24 @@ class AppTrafficTests(unittest.TestCase):
             return {"result": "ok", "data": {"network_rx": 1024, "network_tx": 21}}
 
         self.assertEqual(app_reading({"slug": "app_example", "name": "Example"}, request),
-                         ("app_example", "Example", 1024, 21))
-        self.assertIsNone(app_reading({"slug": "app_example"},
-                                     lambda *_: {"result": "ok", "data": {"network_rx": 0, "network_tx": 0}}))
+                         ("sampled", ("app_example", "Example", 1024, 21)))
+        self.assertEqual(app_reading({"slug": "app_example"},
+                                    lambda *_: {"result": "ok", "data": {"network_rx": 0, "network_tx": 0}}),
+                         ("zero_counters", None))
+
+    def test_falls_back_to_standard_supervisor_stats(self):
+        for one_shot in (None, {"result": "ok", "data": {"network_rx": 0, "network_tx": 0}}):
+            calls = []
+
+            def request(path, _):
+                calls.append(path)
+                if path.endswith("?one_shot"):
+                    return one_shot
+                return {"result": "ok", "data": {"network_rx": 120, "network_tx": 42}}
+
+            self.assertEqual(app_reading({"slug": "app_example"}, request),
+                             ("sampled", ("app_example", "app_example", 120, 42)))
+            self.assertEqual(calls, ["/addons/app_example/stats?one_shot", "/addons/app_example/stats"])
 
     def test_recovers_live_hourly_deltas_after_restart_and_skips_resets(self):
         with TemporaryDirectory() as work:
