@@ -439,6 +439,7 @@ async function loadBandwidth(section, {summary=false}={}) {
   section.append(tabs,toolbar,state,output);
 
   let period="day", kind="host", source="", generation=0, compareSource="host", destinationPage=1;
+  const breakdowns=new Set(["app","peer","device"]);
   const livePath=bandwidthIngress();
   const liveTotals=getJSON("api/bandwidth").catch(()=>null);
   function options(target,list,choose,selected){
@@ -452,7 +453,7 @@ async function loadBandwidth(section, {summary=false}={}) {
     }
   }
   options(periods,trafficPeriods,key=>{period=key;loadReport();},period);
-  options(tabs,trafficViews,key=>{kind=key;source="";loadReport();},kind);
+  options(tabs,trafficViews,key=>{kind=key;source="";loadReport(1,false,breakdowns.has(key));},kind);
   date.addEventListener("change",()=>loadReport());
   todayButton.addEventListener("click",()=>{date.value=trafficDate();loadReport();});
   origin.addEventListener("change",()=>{
@@ -526,11 +527,13 @@ async function loadBandwidth(section, {summary=false}={}) {
     }));
     const available=report.buckets.length||report.rows.length||report.destinations.length||report.router_buckets?.length||report.modem_buckets?.length;
     if(!available){
-      state.textContent=report.native_wan?"Geen OpenWrt-verkeer opgeslagen voor deze datum. Er zijn twee geldige metingen nodig.":"Geen verkeersmetingen voor deze selectie.";
+      state.textContent=report.native_wan?"Geen OpenWrt-verkeer opgeslagen voor deze datum. Er zijn twee geldige metingen nodig.":
+        breakdowns.has(kind)&&!live?"Geen geïmporteerde metingen voor deze weergave en periode. Live detailverkeer vereist HA Bandwidth.":
+        "Geen verkeersmetingen voor deze selectie.";
       const last=report.last?.slice(0,10);
       if(!report.native_wan&&/^\d{4}-\d{2}-\d{2}$/.test(last||"")&&last!==date.value)
         output.append(reportButton("Laatste importdatum ("+last+")",()=>{date.value=last;loadReport();}));
-      if(origin.value!=="import"&&period==="day"&&date.value===trafficDate())fallback(snapshot);
+      if(!breakdowns.has(kind)&&origin.value!=="import"&&period==="day"&&date.value===trafficDate())fallback(snapshot);
       return;
     }
     if(kind==="app"&&source){
@@ -644,24 +647,24 @@ async function loadBandwidth(section, {summary=false}={}) {
         panel("Verkeer per IP-adres").append(...trafficTable(["IP-adres","Naam","IP-info","Download","Upload","Totaal"],report.rows,
           row=>[row.source,row.dns_name||row.router_host?.name||row.label,ipSummary(row.ipinfo),row.rx,row.tx,pair(row)],
           "IP-adressen",(row,i)=>i===2?ipCell(row,live):undefined));
-      }else if(!source&&(kind==="app"||report.rows.length>1)){
+      }else if(!source&&(kind==="app"||kind==="device"||report.rows.length>1)){
         const isApp=kind==="app";
-        panel(isApp?"Verkeer per app":"Verkeer per meetpunt").append(...trafficTable([isApp?"App":"Meetpunt","Download","Upload","Totaal"],report.rows,
+        panel(isApp?"Verkeer per app":kind==="device"?"Verkeer per apparaat":"Verkeer per meetpunt").append(...trafficTable([isApp?"App":"Meetpunt","Download","Upload","Totaal"],report.rows,
           row=>[row.label||row.source,row.rx,row.tx,pair(row)],isApp?"Apps":"Meetpunten",
           (row,i)=>i===0?reportButton(row.label||row.source,()=>drillDown(row)):undefined));
       }
     }
-    if(!summary&&origin.value!=="import"&&period==="day"&&date.value===trafficDate())fallback(snapshot);
+    if(!summary&&!breakdowns.has(kind)&&origin.value!=="import"&&period==="day"&&date.value===trafficDate())fallback(snapshot);
   }
   let refreshTimer, lastRender, staleWan=false;
   function refreshTraffic(){
     if(section.isConnected&&date.value===trafficDate()&&
       (kind==="wan"||(kind==="host"&&origin.value==="auto"&&!source)))loadReport(1,true);
   }
-  async function loadReport(page=1, refresh=false){
+  async function loadReport(page=1, refresh=false, preferHistory=false){
     window.clearTimeout(refreshTimer);
     try{
-      await fetchReport(page,refresh);
+      await fetchReport(page,refresh,preferHistory);
     }finally{
       if(section.isConnected&&date.value===trafficDate()&&
         (kind==="wan"||(kind==="host"&&origin.value==="auto"&&!source))){
@@ -670,7 +673,7 @@ async function loadBandwidth(section, {summary=false}={}) {
       }
     }
   }
-  async function fetchReport(page,refresh){
+  async function fetchReport(page,refresh,preferHistory){
     destinationPage=typeof page==="number"?page:1;
     const current=++generation;
     for(const group of [tabs,periods])for(const button of group.children)
@@ -733,6 +736,12 @@ async function loadBandwidth(section, {summary=false}={}) {
         if(valid(wan)&&wan.native_wan===true&&wan.buckets.length){renderLatest(normalize(wan),false,null);return;}
       }
       if(valid(stored)&&stored.status==="reported"){
+        if(preferHistory&&!stored.buckets.length&&!stored.rows?.length&&!stored.destinations?.length&&
+            /^\d{4}-\d{2}-\d{2}T\d{2}$/.test(stored.last||"")&&stored.last.slice(0,10)!==date.value){
+          date.value=stored.last.slice(0,10);
+          loadReport();
+          return;
+        }
         if(current===1&&!(origin.value==="auto"&&kind==="host"&&date.value===trafficDate())&&!stored.buckets.length&&/^\d{4}-\d{2}-\d{2}T\d{2}$/.test(stored.last||"")&&stored.last.slice(0,10)!==date.value){
           date.value=stored.last.slice(0,10);loadReport();return;
         }
@@ -745,7 +754,7 @@ async function loadBandwidth(section, {summary=false}={}) {
     else{
       state.textContent=origin.value==="live"?"Livegegevens niet beschikbaar. Open HA Bandwidth in Home Assistant en probeer opnieuw.":
         "Geen verkeershistorie beschikbaar. Open HA Bandwidth of importeer een momentopname via Instellingen · Migratie.";
-      if(origin.value!=="import"&&period==="day"&&date.value===trafficDate())fallback(snapshot);
+      if(!breakdowns.has(kind)&&origin.value!=="import"&&period==="day"&&date.value===trafficDate())fallback(snapshot);
     }
   }
   loadReport();

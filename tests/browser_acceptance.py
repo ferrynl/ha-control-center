@@ -463,6 +463,17 @@ with sync_playwright() as p:
             wan_requests.append(chosen)
             request.fulfill(json={"status": "reported", "start": chosen, "end": chosen, "native_wan": True,
                                   "buckets": [{"bucket": chosen + "T18", "rx": len(wan_requests)*1000, "tx": 500}]})
+        elif url.path == "/api/bandwidth/report" and query.get("kind", [""])[0] in {"app", "peer", "device"}:
+            kind = query["kind"][0]
+            historical, label = {
+                "app": ("2026-12-13", "Archived app"),
+                "peer": ("2026-12-12", "Archived IP"),
+                "device": ("2026-12-11", "Archived device"),
+            }[kind]
+            chosen = query["date"][0]
+            request.fulfill(json={"status": "reported", "start": chosen, "end": chosen, "last": historical+"T18",
+                                  "buckets": [{"bucket": chosen+"T18", "rx": 4000, "tx": 500}] if chosen == historical else [],
+                                  "rows": [{"source": label, "label": label, "rx": 4000, "tx": 500}] if chosen == historical else []})
         else:
             route(request)
 
@@ -482,4 +493,17 @@ with sync_playwright() as p:
     card.get_by_role("button", name="Geïmporteerde historie bekijken").click()
     card.get_by_role("status").get_by_text("Geïmporteerde historie", exact=False).wait_for()
     assert card.get_by_label("Gegevensbron").input_value() == "import"
+    card.get_by_role("button", name="Dag", exact=True).click()
+    for tab, heading, expected_date in [
+        ("Apps", "Verkeer per app", "2026-12-13"),
+        ("IP-adressen", "Verkeer per IP-adres", "2026-12-12"),
+        ("Apparaten", "Verkeer per apparaat", "2026-12-11"),
+    ]:
+        card.get_by_role("button", name=tab, exact=True).click()
+        card.get_by_role("heading", name=heading).wait_for()
+        assert card.get_by_label("Datum", exact=True).input_value() == expected_date
+        assert "Geïmporteerde historie" in card.get_by_role("status").inner_text()
+    card.get_by_role("button", name="Vandaag").click()
+    card.get_by_text("Geen geïmporteerde metingen", exact=False).wait_for()
+    assert card.get_by_label("Datum", exact=True).input_value() != "2026-12-11"
     browser.close()

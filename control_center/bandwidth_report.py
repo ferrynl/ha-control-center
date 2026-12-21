@@ -77,8 +77,14 @@ def report(path, day, period, kind, source="", page=1):
             if db.execute("PRAGMA user_version").fetchone() != (FORMAT_VERSION,):
                 return result
             db.row_factory = sqlite3.Row
-            result["first"] = db.execute("SELECT MIN(hour) FROM bandwidth_traffic").fetchone()[0]
-            result["last"] = db.execute("SELECT MAX(hour) FROM bandwidth_traffic").fetchone()[0]
+            metadata = db.execute("""
+                SELECT MIN(hour), MAX(hour) FROM bandwidth_traffic
+                WHERE kind = ? AND (? = '' OR source = ?)
+            """, (kind, source, source)).fetchone() if kind != "compare" else db.execute("""
+                SELECT MIN(hour), MAX(hour) FROM bandwidth_traffic
+                WHERE kind IN ('host', 'openwrt', 'modem')
+            """).fetchone()
+            result["first"], result["last"] = metadata
             if kind == "compare":
                 result["buckets"], result["router_buckets"], result["modem_buckets"] = [], [], []
                 series = {"host": "buckets", "openwrt": "router_buckets", "modem": "modem_buckets"}

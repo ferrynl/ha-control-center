@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Open the latest available imported Apps, IP addresses and Devices measurements when switching to an empty breakdown. [#122](https://github.com/ferrynl/ha-control-center/issues/122)
+
 - Add an optional HAOS database worker for SQLite file candidates and local PostgreSQL data files, and preserve measurement scope in daily history. [#3](https://github.com/ferrynl/ha-control-center/issues/3)
 
 - Add a dedicated optional HAOS SMART companion that publishes bounded, sanitized disk health snapshots. [#2](https://github.com/ferrynl/ha-control-center/issues/2)
