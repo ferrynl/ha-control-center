@@ -128,3 +128,12 @@ The worker uses fixed SMART read commands for up to eight SATA or NVMe block dev
 Install and start **Control Center Database Worker** alongside a matching Control Center release. Supervisor mounts app configuration directories read-only at `/addon_configs`. The worker writes only normalized per-app measurements to `/share/control-center-database/database.json` every hour. Control Center imports the snapshot on its storage refresh.
 
 PostgreSQL coverage is limited to regular files under local cluster `base` and `global` directories. External tablespaces, WAL and private app data paths are outside scope. SQLite measurements based on filenames are labeled as candidates. Growth compares daily endpoints with the same measurement scope. No database contents or credentials are opened. [#3](https://github.com/ferrynl/ha-control-center/issues/3)
+
+
+## Live traffic sources
+
+Control Center records Supervisor app network bytes for running apps with attributable counters. App traffic includes local traffic. Shared-network apps have no independent Supervisor counter, and Supervisor does not report destinations per app.
+
+The optional **Control Center Traffic Worker** observes the host default-route interface, or one interface specified in its Home Assistant options. It stores only traffic totals per remote IP and hour. It has host networking and NET_RAW to read headers, with no Docker socket or network control capability. Control Center reads the resulting history on its existing read-only share.
+
+For device traffic, configure OpenWrt as usual and make its Bandwidth Monitor available to the configured router account. Control Center reads the two fixed LuCI Bandwidth Monitor queries and records counter deltas. It does not derive breakdowns from WAN totals. [#4](https://github.com/ferrynl/ha-control-center/issues/4)

@@ -6,6 +6,7 @@ import ipaddress
 from urllib.parse import urlsplit
 from datetime import datetime,timezone
 from .openwrt_wan import OpenWrt,ubus_url
+from .router_traffic import device_readings
 
 def settings():
     url=os.environ.get("CC_OPENWRT_URL","")
@@ -28,9 +29,11 @@ def sample(client, history=None):
     except (OSError,ValueError,TypeError,AttributeError,RecursionError):
         return {"status":"unavailable","rx":None,"tx":None}
 class RouterMonitor:
-    def __init__(self, store=None, history=None):
+    def __init__(self, store=None, history=None, device_history=None):
         self.store = store
         self.history = history
+        self.device_history = device_history
+        self.device_status = "not_configured"
         self.snapshot = {"status": "not_configured"}
 
     def run(self, stop):
@@ -44,12 +47,22 @@ class RouterMonitor:
                 if not config or config.get("mode") == "disabled":
                     client = previous = None
                     self.snapshot = {"status": "not_configured"}
+                    self.device_status = "not_configured"
                 else:
                     if client is None or config != previous:
                         client = OpenWrt(config)
                         previous = config
                     self.snapshot = sample(client, self.history)
+                    if self.device_history is not None:
+                        try:
+                            url, period, readings = device_readings(client)
+                            identity = hashlib.sha256(f"{url}/{period}".encode()).hexdigest()
+                            self.device_history.record(datetime.now().astimezone(), readings, identity)
+                            self.device_status = "reported" if readings else "no_devices"
+                        except (OSError, ValueError, RecursionError, sqlite3.Error):
+                            self.device_status = "unavailable"
             except (OSError, ValueError, TypeError, RecursionError):
                 client = previous = None
                 self.snapshot = {"status": "invalid_configuration"}
+                self.device_status = "invalid_configuration"
             stop.wait(60)

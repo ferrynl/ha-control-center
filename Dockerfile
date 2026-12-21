@@ -69,6 +69,15 @@ LABEL io.hass.version="${CC_VERSION}" io.hass.type="app" io.hass.arch="${CC_HASS
 USER 0:0
 CMD ["--root", "/addon_configs", "--output", "/share/control-center-database/database.json"]
 
+# The isolated companion uses NET_RAW for header-only IP accounting.
+FROM base AS traffic-worker
+ARG CC_VERSION
+ARG CC_HASS_ARCH
+LABEL io.hass.version="${CC_VERSION}" io.hass.type="app" io.hass.arch="${CC_HASS_ARCH}" \
+      org.opencontainers.image.source="https://github.com/ferrynl/ha-control-center"
+USER 0:0
+ENTRYPOINT ["python", "-m", "control_center.peer_traffic_worker"]
+
 FROM base AS docker-worker
 USER 10001:10001
 ENTRYPOINT ["python", "-m", "control_center.docker_worker"]
@@ -88,7 +97,7 @@ RUN python -m pip install --no-cache-dir --target /zyxel-runtime \
 
 FROM base AS web
 COPY --from=zyxel-runtime /zyxel-runtime /usr/local/lib/python3.13/site-packages
-ARG CC_VERSION=1.0.3
+ARG CC_VERSION=1.0.4
 ARG CC_HASS_ARCH
 LABEL io.hass.version="${CC_VERSION}" io.hass.type="app" io.hass.arch="${CC_HASS_ARCH}" \
       org.opencontainers.image.source="https://github.com/ferrynl/ha-control-center"

@@ -141,6 +141,15 @@ def route(request):
             return
         apps = query["kind"] == ["app"]
         devices = query["kind"] == ["device"]
+        if query.get("mode") == ["native"]:
+            if devices:
+                request.fulfill(json={"native_device": True, "collector_active": True, "rows": [
+                    {"source": "device_1", "label": "Living room", "rx": 24, "tx": 16},
+                    {"source": "device_2", "label": "Office", "rx": 15, "tx": 8},
+                ]})
+            else:
+                request.fulfill(json={})
+            return
         app_selected = query.get("source") == ["example_app"]
         next_page = query.get("page") == ["2"]
         destinations = [{"ip": "192.0.2.1", "domain": "example.test", "protocol": "TCP", "port": 443,
@@ -296,6 +305,7 @@ with sync_playwright() as p:
         with page.expect_download() as download:
             bandwidth.get_by_role("button", name="Exporteren als CSV").click()
         assert download.value.path().read_text().splitlines()[-1] == f"{date.today()}T02,0,128"
+        bandwidth.get_by_label("Gegevensbron").select_option("live")
         bandwidth.get_by_role("button", name="Apps", exact=True).click()
         bandwidth.get_by_role("button", name="Example app", exact=True).click()
         bandwidth.get_by_role("heading", name="Example app").wait_for()
@@ -506,4 +516,25 @@ with sync_playwright() as p:
     card.get_by_role("button", name="Vandaag").click()
     card.get_by_text("Geen geïmporteerde metingen", exact=False).wait_for()
     assert card.get_by_label("Datum", exact=True).input_value() != "2026-12-11"
+    page.unroute("http://cc.test/**", cutover_route)
+    def native_route(request):
+        url = urlsplit(request.request.url)
+        query = parse_qs(url.query)
+        if url.path == "/api/bandwidth/report" and query.get("mode") == ["native"]:
+            chosen = query["date"][0]
+            key = query["kind"][0]
+            label = {"app": "Live app", "peer": "8.8.8.8", "device": "Live device"}[key]
+            request.fulfill(json={"status": "reported", "start": chosen, "end": chosen, "native_"+key: True,
+                                  "collector_active": True, "buckets": [{"bucket": chosen+"T18", "rx": 4000, "tx": 500}],
+                                  "rows": [{"source": label, "label": label, "rx": 4000, "tx": 500}]})
+        else:
+            cutover_route(request)
+    page.route("http://cc.test/**", native_route)
+    card.get_by_label("Gegevensbron").select_option("auto")
+    for title, source_prefix in [
+        ("Apps", "Live apps"), ("IP-adressen", "Live IP-adressen"), ("Apparaten", "Live apparaten"),
+    ]:
+        card.get_by_role("button", name=title, exact=True).click()
+        card.get_by_role("status").get_by_text(source_prefix, exact=False).wait_for()
+        card.get_by_role("img", name="Verkeer over tijd", exact=True).wait_for()
     browser.close()

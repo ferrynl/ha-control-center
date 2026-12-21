@@ -9,6 +9,9 @@ from threading import Event, Thread, Lock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from . import VERSION
+from .app_traffic import AppTraffic
+from .native_traffic import NativeTrafficHistory
+from .peer_traffic_worker import report_peers
 from .bandwidth import BandwidthMonitor
 from .bandwidth_report import KINDS, PERIODS, report as bandwidth_report
 from .imported_history import read_import
@@ -54,6 +57,7 @@ class Handler(BaseHTTPRequestHandler):
     settings_store = SettingsStore('/data/control-center')
     migration_store = MigrationStore('/data/control-center')
     bandwidth = BandwidthMonitor()
+    app_traffic = AppTraffic("/data/control-center/app-traffic.sqlite3")
     network = NetworkMonitor()
     dns_settings = DNSSettings('/data/control-center')
     dns = DNSMonitor(dns_settings)
@@ -62,7 +66,8 @@ class Handler(BaseHTTPRequestHandler):
         "/api/network/modem/settings": NetworkSettings("/data/control-center/modem.json", "modem"),
     }
     wan_history = WanHistory("/data/control-center/wan-history.sqlite3")
-    router = RouterMonitor(connection_settings["/api/network/router/settings"], wan_history)
+    device_traffic = NativeTrafficHistory("/data/control-center/router-device-traffic.sqlite3", "device")
+    router = RouterMonitor(connection_settings["/api/network/router/settings"], wan_history, device_traffic)
     zyxel = ZyxelMonitor(connection_settings["/api/network/modem/settings"])
     performance = PerformanceMonitor()
     storage = StorageMonitor(StorageHistory(os.environ.get(
@@ -456,7 +461,7 @@ class Handler(BaseHTTPRequestHandler):
             kind = "application/json"
         elif path == "/api/bandwidth/report":
             try:
-                query = parse_qs(self.path.partition("?")[2], max_num_fields=5)
+                query = parse_qs(self.path.partition("?")[2], max_num_fields=6)
                 period = query.get("period", ["day"])[0]
                 view = query.get("kind", ["host"])[0]
                 source = query.get("source", [""])[0]
@@ -465,7 +470,18 @@ class Handler(BaseHTTPRequestHandler):
                 if period not in PERIODS or view not in (*KINDS, "wan") or len(source) > 250 or not 1 <= page <= 100_000:
                     raise ValueError
                 database = os.environ.get("CONTROL_CENTER_IMPORTED_HISTORY_PATH") or self.migration_store.path("bandwidth")
-                if view == "wan":
+                source_mode = query.get("mode", ["import"])[0]
+                if source_mode not in ("import", "native") or source_mode == "native" and view not in ("app", "peer", "device"):
+                    raise ValueError
+                if source_mode == "native":
+                    if view == "peer":
+                        result = report_peers(day, period, source, page)
+                    elif view == "device":
+                        result = self.device_traffic.report(day, period, source, page)
+                        result["collector_active"] = self.router.device_status == "reported"
+                    else:
+                        result = self.app_traffic.report(day, period, source, page)
+                elif view == "wan":
                     result = self.wan_history.report(day, period)
                 else:
                     result = bandwidth_report(database, day, period, view, source, page)
@@ -549,7 +565,7 @@ if __name__ == "__main__":
     stop = Event()
     collectors = [
         Thread(target=monitor.run, args=(stop,), daemon=True)
-        for monitor in (Handler.storage, Handler.bandwidth, Handler.performance, Handler.network, Handler.dns, Handler.router, Handler.zyxel, Handler.monitor_history)
+        for monitor in (Handler.storage, Handler.bandwidth, Handler.app_traffic, Handler.performance, Handler.network, Handler.dns, Handler.router, Handler.zyxel, Handler.monitor_history)
     ]
     with ThreadingHTTPServer(("0.0.0.0", 8099), Handler) as server:
         for collector in collectors:
