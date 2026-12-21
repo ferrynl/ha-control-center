@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-## [1.0.3](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.3)
+## [1.0.4](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.4)
+
+- Record live app traffic from Supervisor, server IP traffic from the optional Traffic Worker and device traffic from OpenWrt Bandwidth Monitor. Keep imported traffic available by explicit source selection. [#4](https://github.com/ferrynl/ha-control-center/issues/4)
 
 - Open the latest available imported Apps, IP addresses and Devices measurements when switching to an empty breakdown. [#122](https://github.com/ferrynl/ha-control-center/issues/122)
 

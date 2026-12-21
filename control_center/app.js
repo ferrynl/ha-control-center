@@ -514,7 +514,12 @@ async function loadBandwidth(section, {summary=false}={}) {
   }
   function render(report, live, snapshot){
     output.replaceChildren();
-    state.textContent=(report.native_wan?"OpenWrt WAN · gemeten door Control Center":report.native_app?"Live apps · gemeten via Supervisor":live?"Live HA Bandwidth":"Geïmporteerde historie")+" · "+report.start+
+    const sourceLabel=report.native_wan?"OpenWrt WAN · gemeten door Control Center":
+      report.native_app?"Live apps · gemeten via Supervisor":
+      report.native_peer?"Live IP-adressen · gemeten op de server":
+      report.native_device?"Live apparaten · gemeten via OpenWrt":
+      live?"Live HA Bandwidth":"Geïmporteerde historie";
+    state.textContent=sourceLabel+" · "+report.start+
       (report.end===report.start?"":" t/m "+report.end)+(report.first?" · historie vanaf "+report.first.slice(0,10):"");
     if(live&&typeof report.status?.interface==="string"&&report.status.interface)
       state.textContent+=" · "+report.status.interface.slice(0,100);
@@ -522,6 +527,10 @@ async function loadBandwidth(section, {summary=false}={}) {
       const updated=new Date(report.status.updated);
       if(Number.isFinite(updated.valueOf()))state.textContent+=" · laatste meting "+updated.toLocaleString("nl-NL");
     }
+    if(report.native_peer&&report.collector_active===false)
+      output.append(element("p","De IP-collector meldt zich niet. Installeer en start Control Center Traffic Worker in de Home Assistant-appwinkel."));
+    if(report.native_device&&report.collector_active===false)
+      output.append(element("p","OpenWrt meldt geen apparaattellers. Controleer of Bandwidth Monitor (nlbwmon) draait en het ingestelde account deze gegevens mag lezen."));
     if(report.native_app){
       output.append(element("p","Netwerkverkeer van apps met eigen Supervisor-tellers, inclusief lokaal verkeer. App-bestemmingen worden niet door Supervisor gemeten."));
     }
@@ -531,11 +540,11 @@ async function loadBandwidth(section, {summary=false}={}) {
     const available=report.buckets.length||report.rows.length||report.destinations.length||report.router_buckets?.length||report.modem_buckets?.length;
     if(!available){
       state.textContent=report.native_wan?"Geen OpenWrt-verkeer opgeslagen voor deze datum. Er zijn twee geldige metingen nodig.":
-        report.native_app?"Nog geen gemeten appverkeer voor deze periode. Er zijn twee geldige metingen nodig.":
+        report.native_app||report.native_device||report.native_peer?"Nog geen live metingen voor deze periode." :
         breakdowns.has(kind)&&!live?"Geen geïmporteerde metingen voor deze weergave en periode. Live detailverkeer vereist HA Bandwidth.":
         "Geen verkeersmetingen voor deze selectie.";
       const last=report.last?.slice(0,10);
-      if(!report.native_wan&&/^\d{4}-\d{2}-\d{2}$/.test(last||"")&&last!==date.value)
+      if(!(report.native_wan||report.native_app||report.native_peer||report.native_device)&&/^\d{4}-\d{2}-\d{2}$/.test(last||"")&&last!==date.value)
         output.append(reportButton("Laatste importdatum ("+last+")",()=>{date.value=last;loadReport();}));
       if(!breakdowns.has(kind)&&origin.value!=="import"&&period==="day"&&date.value===trafficDate())fallback(snapshot);
       return;
@@ -625,7 +634,7 @@ async function loadBandwidth(section, {summary=false}={}) {
       });
       plot.append(legend,graph,exportButton);
     }
-    if((!summary&&kind==="host")||(kind==="app"&&source)){
+    if((!summary&&kind==="host")||(kind==="app"&&source&&!report.native_app)){
       const destination=panel(kind==="app"&&!live?"App-bestemmingen":"Grootste bronnen en bestemmingen");
       if(report.destinations.length){
         destination.append(element("p","Geobserveerd IP-verkeer. Bij download staat het bron-IP, bij upload het doel-IP."+
@@ -663,7 +672,7 @@ async function loadBandwidth(section, {summary=false}={}) {
   let refreshTimer, lastRender, staleWan=false;
   function refreshTraffic(){
     if(section.isConnected&&date.value===trafficDate()&&
-      (kind==="wan"||(origin.value==="auto"&&(kind==="app"||kind==="host"&&!source))))loadReport(1,true);
+      (kind==="wan"||(origin.value==="auto"&&(breakdowns.has(kind)||kind==="host"&&!source))))loadReport(1,true);
   }
   async function loadReport(page=1, refresh=false, preferHistory=false){
     window.clearTimeout(refreshTimer);
@@ -671,7 +680,7 @@ async function loadBandwidth(section, {summary=false}={}) {
       await fetchReport(page,refresh,preferHistory);
     }finally{
       if(section.isConnected&&date.value===trafficDate()&&
-        (kind==="wan"||(origin.value==="auto"&&(kind==="app"||kind==="host"&&!source)))){
+        (kind==="wan"||(origin.value==="auto"&&(breakdowns.has(kind)||kind==="host"&&!source)))){
         window.clearTimeout(refreshTimer);
         refreshTimer=window.setTimeout(refreshTraffic,60000);
       }
@@ -712,15 +721,17 @@ async function loadBandwidth(section, {summary=false}={}) {
       state.textContent=staleWan?"OpenWrt-verversing mislukt · laatst geladen metingen":"OpenWrt-historie is niet beschikbaar.";
       return;
     }
-    if(kind==="app"&&origin.value==="auto"){
+    if(breakdowns.has(kind)&&origin.value==="auto"){
       const native=await getJSON("api/bandwidth/report?"+new URLSearchParams({
         ...Object.fromEntries(params),mode:"native",
       }),AbortSignal.timeout(6000)).catch(()=>null);
       if(!section.isConnected||current!==generation)return;
-      if(valid(native)&&native.native_app===true){
+      if(valid(native)&&(native.native_app||native.native_peer||native.native_device)){
         renderLatest(normalize(native),false,null);
         return;
       }
+      state.textContent="De live verkeersbron is momenteel niet bereikbaar.";
+      return;
     }
     let report=null, live=false;
     const path=origin.value==="import"?null:await livePath;
@@ -2246,7 +2257,6 @@ async function loadNetworkDevices(panel){
   state.setAttribute("role","status");
   const output=element("div");
   panel.append(controls,state,output);
-  const ingress=bandwidthIngress();
   let generation=0, rows=[], source="";
   function render(){
     output.replaceChildren();
@@ -2267,23 +2277,14 @@ async function loadNetworkDevices(panel){
     rows=[];output.replaceChildren();
     if(!date.value){state.textContent="Kies een datum.";return;}
     state.textContent="Apparaatverkeer laden…";
-    const params=new URLSearchParams({kind:"device",period:"day",date:date.value});
-    const path=await ingress;
+    const params=new URLSearchParams({kind:"device",mode:"native",period:"day",date:date.value});
+    const report=await getJSON("api/bandwidth/report?"+params,AbortSignal.timeout(6000)).catch(()=>null);
     if(!panel.isConnected||current!==generation)return;
-    let live=null;
-    if(path){
-      try{
-        const response=await fetch(path+"/api/traffic?"+params,{cache:"no-store",credentials:"same-origin",redirect:"error",signal:AbortSignal.timeout(6000)});
-        if(response.ok)live=await response.json();
-      }catch{}
-    }
-    const stored=live?.rows?.length?null:await getJSON("api/bandwidth/report?"+params).catch(()=>null);
-    if(!panel.isConnected||current!==generation)return;
-    const report=live?.rows?.length?live:stored?.status==="reported"?stored:live;
     rows=Array.isArray(report?.rows)?report.rows:[];
-    source=report===live?"HA Bandwidth live":"Geïmporteerde historie";
+    source="Live OpenWrt-metingen";
     if(!rows.length){
-      state.textContent=report?"Geen apparaatverkeer waargenomen op deze datum.":"Apparaatverkeer is niet beschikbaar. Verbind HA Bandwidth of importeer de historie.";
+      state.textContent=report?.collector_active?"Geen apparaatverkeer gemeten op deze datum.":
+        "OpenWrt meldt geen apparaattellers. Controleer Bandwidth Monitor in de router.";
       return;
     }
     render();

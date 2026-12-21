@@ -54,6 +54,8 @@ jobs:
       - run: bash tests/haos_smart_acceptance.sh control-center-smart:haos
       - run: docker build --target database-worker-haos -t control-center-database:haos .
       - run: bash tests/haos_database_acceptance.sh control-center-database:haos
+      - run: docker build --target traffic-worker -t control-center-traffic:test .
+      - run: docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges control-center-traffic:test --help
   workers:
     strategy:
       fail-fast: false

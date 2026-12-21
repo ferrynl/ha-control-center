@@ -10,6 +10,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from . import VERSION
 from .app_traffic import AppTraffic
+from .native_traffic import NativeTrafficHistory
+from .peer_traffic_worker import report_peers
 from .bandwidth import BandwidthMonitor
 from .bandwidth_report import KINDS, PERIODS, report as bandwidth_report
 from .imported_history import read_import
@@ -64,7 +66,8 @@ class Handler(BaseHTTPRequestHandler):
         "/api/network/modem/settings": NetworkSettings("/data/control-center/modem.json", "modem"),
     }
     wan_history = WanHistory("/data/control-center/wan-history.sqlite3")
-    router = RouterMonitor(connection_settings["/api/network/router/settings"], wan_history)
+    device_traffic = NativeTrafficHistory("/data/control-center/router-device-traffic.sqlite3", "device")
+    router = RouterMonitor(connection_settings["/api/network/router/settings"], wan_history, device_traffic)
     zyxel = ZyxelMonitor(connection_settings["/api/network/modem/settings"])
     performance = PerformanceMonitor()
     storage = StorageMonitor(StorageHistory(os.environ.get(
@@ -468,10 +471,16 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError
                 database = os.environ.get("CONTROL_CENTER_IMPORTED_HISTORY_PATH") or self.migration_store.path("bandwidth")
                 source_mode = query.get("mode", ["import"])[0]
-                if source_mode not in ("import", "native") or source_mode == "native" and view != "app":
+                if source_mode not in ("import", "native") or source_mode == "native" and view not in ("app", "peer", "device"):
                     raise ValueError
                 if source_mode == "native":
-                    result = self.app_traffic.report(day, period, source, page)
+                    if view == "peer":
+                        result = report_peers(day, period, source, page)
+                    elif view == "device":
+                        result = self.device_traffic.report(day, period, source, page)
+                        result["collector_active"] = self.router.device_status == "reported"
+                    else:
+                        result = self.app_traffic.report(day, period, source, page)
                 elif view == "wan":
                     result = self.wan_history.report(day, period)
                 else:
