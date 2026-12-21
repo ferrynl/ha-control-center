@@ -11,7 +11,7 @@
 | [#6](https://github.com/ferrynl/ha-control-center/issues/6) | Finish migration settings and recovery acceptance for both source apps. |
 | [#26](https://github.com/ferrynl/ha-control-center/issues/26) | Verify the large source schema and coverage, and finish migration progress and cancellation. |
 | [#112](https://github.com/ferrynl/ha-control-center/issues/112) | Retire the migration tools in early 2027 after confirming outstanding transfers and continued access to imported history. |
-| [#4](https://github.com/ferrynl/ha-control-center/issues/4) | Complete remaining HA Bandwidth parity for network topology and device coverage. |
+| [#4](https://github.com/ferrynl/ha-control-center/issues/4) | Complete remaining HA Bandwidth parity for network topology and live per-app, per-IP and per-device traffic. [#122](https://github.com/ferrynl/ha-control-center/issues/122) restores access to available imported breakdowns. |
 | [#23](https://github.com/ferrynl/ha-control-center/issues/23) | Add direct network ping measurements and verify retained health history on physical HAOS. |
 | [#24](https://github.com/ferrynl/ha-control-center/issues/24) | Add sanitized router and app log history and cross-source incident correlation. |
 | [#1](https://github.com/ferrynl/ha-control-center/issues/1) | Verify per-app storage, Docker layers and backup accounting against an actual HAOS installation. |
