@@ -2,7 +2,7 @@
 
 ## Version 1.0
 
-[1.0.2](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.2) is the current stable release. The first stable release, 1.0.1, completed [#92](https://github.com/ferrynl/ha-control-center/issues/92). Both history imports, live OpenWrt accumulation and the selected Zyxel WAN sensors have been confirmed on physical HAOS.
+[1.0.3](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.3) is the current stable release. The first stable release, 1.0.1, completed [#92](https://github.com/ferrynl/ha-control-center/issues/92). Both history imports, live OpenWrt accumulation and the selected Zyxel WAN sensors have been confirmed on physical HAOS.
 
 ## Open work
 
