@@ -2,10 +2,11 @@
 from datetime import date
 import ipaddress
 import json
+from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request
 
-from .openwrt_wan import MAC, ubus_url
+from .openwrt_wan import MAC, RouterRequestError, ubus_url
 from .storage import size
 
 MAX_RESPONSE = 4 * 1024 * 1024
@@ -22,13 +23,21 @@ def query_bandwidth(opener, url, session, command):
     target = urlsplit(url)._replace(path="/cgi-bin/cgi-exec").geturl()
     body = urlencode({"sessionid": session, "command": command, "stderr": 0}).encode()
     request = Request(target, data=body, headers={"Content-Type": "application/x-www-form-urlencoded"})
-    with opener.open(request, timeout=5) as response:
-        raw = response.read(MAX_RESPONSE + 1)
-    if len(raw) > MAX_RESPONSE:
-        raise ValueError("OpenWrt bandwidth response is too large")
-    result = json.loads(raw)
+    stage = "bandwidth_periods" if command == PERIODS_COMMAND else "bandwidth_counters"
+    try:
+        with opener.open(request, timeout=5) as response:
+            raw = response.read(MAX_RESPONSE + 1)
+        if len(raw) > MAX_RESPONSE:
+            raise ValueError
+        result = json.loads(raw)
+    except HTTPError as error:
+        raise RouterRequestError(stage, "http_error", "http", error.code) from None
+    except OSError:
+        raise RouterRequestError(stage, "timeout", "transport") from None
+    except (ValueError, RecursionError):
+        raise RouterRequestError(stage, "invalid_response", "json") from None
     if not isinstance(result, dict):
-        raise ValueError("Invalid OpenWrt bandwidth response")
+        raise RouterRequestError(stage, "invalid_response", "json")
     return result
 
 

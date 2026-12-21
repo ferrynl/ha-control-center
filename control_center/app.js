@@ -523,6 +523,8 @@ async function loadBandwidth(section, {summary=false}={}) {
       live?"Live HA Bandwidth":"Geïmporteerde historie";
     state.textContent=sourceLabel+" · "+report.start+
       (report.end===report.start?"":" t/m "+report.end)+(report.first?" · historie vanaf "+report.first.slice(0,10):"");
+    if(report.native_wan&&report.collector_active===false)
+      state.textContent+=" · opgeslagen metingen, router momenteel niet beschikbaar";
     if(live&&typeof report.status?.interface==="string"&&report.status.interface)
       state.textContent+=" · "+report.status.interface.slice(0,100);
     if(live&&report.status?.updated){
@@ -2329,8 +2331,16 @@ async function loadNetwork(section){
     if(Number.isFinite(timestamp))card.append(element("p","Gemeten op "+new Date(timestamp).toLocaleString()));
     if(label==="OpenWrt-router"&&value?.status!=="reported"){
       if(value?.reason)card.append(element("p",{
-        access_denied:"OpenWrt weigert toegang.",
-        timeout:"OpenWrt reageert niet.",
+        access_denied:({
+          login:"OpenWrt weigert de aanmelding. Controleer het opgeslagen routeraccount.",
+          wan_interface:"OpenWrt weigert leestoegang tot de WAN-interface.",
+          wan_device:"OpenWrt weigert leestoegang tot de WAN-tellers."
+        }[value.access_stage]||"OpenWrt weigert toegang."),
+        timeout:"OpenWrt is niet bereikbaar.",
+        http_error:"OpenWrt geeft een HTTP-fout. Zie de app-logboeken.",
+        invalid_session:"OpenWrt geeft geen bruikbare sessie terug.",
+        interface_down:"De ingestelde WAN-interface is niet actief.",
+        invalid_counters:"De WAN-interface levert geen bruikbare tellers.",
         invalid_response:"WAN-tellers konden niet worden gelezen."
       }[value.reason]||""));
       card.append(networkLink("OpenWrt-instellingen","network-settings"));

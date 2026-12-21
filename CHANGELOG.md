@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+## [1.0.7](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.7)
+
+- Log OpenWrt WAN and Bandwidth Monitor failures with the request stage and protocol error code, and report recovery without logging credentials or repeating the same error every minute. [#4](https://github.com/ferrynl/ha-control-center/issues/4)
+- Distinguish OpenWrt login and WAN read-access failures, and mark saved WAN data when the router is unavailable. [#4](https://github.com/ferrynl/ha-control-center/issues/4)
 
 ## [1.0.6](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.6)
 

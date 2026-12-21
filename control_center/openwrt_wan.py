@@ -14,12 +14,28 @@ SESSION = re.compile(r"[0-9a-f]{32}")
 MAC = re.compile(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}")
 
 
-class AccessDenied(ValueError):
-    pass
+class RouterRequestError(ValueError):
+    def __init__(self, stage, reason, protocol, code=None):
+        super().__init__("OpenWrt request failed")
+        self.stage = stage
+        self.reason = reason
+        self.protocol = protocol
+        self.code = code if type(code) is int and -65535 <= code <= 65535 else None
 
 
-class Unreachable(ValueError):
-    pass
+class AccessDenied(RouterRequestError):
+    def __init__(self, stage, protocol, code):
+        super().__init__(stage, "access_denied", protocol, code)
+
+
+def request_stage(target, method):
+    if (target, method) == ("session", "login"):
+        return "login"
+    if target.startswith("network.interface."):
+        return "wan_interface"
+    if target == "network.device":
+        return "wan_device"
+    return "request"
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -49,29 +65,35 @@ class OpenWrt:
     def call(self, url, session, obj, method, params):
         payload = {"jsonrpc": "2.0", "id": 1, "method": "call", "params": [session, obj, method, params]}
         request = Request(url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
+        stage = request_stage(obj, method)
         try:
             with self.opener.open(request, timeout=4) as response:
-                data = json.loads(response.read(65537))
+                raw = response.read(65537)
+            if len(raw) > 65536:
+                raise ValueError
+            data = json.loads(raw)
         except HTTPError as error:
-            if error.code == 404:
-                raise ValueError("OpenWrt /ubus ontbreekt. Controleer uhttpd-mod-ubus op de router.") from None
-            if 300 <= error.code < 400:
-                raise ValueError("OpenWrt stuurt een omleiding. Gebruik het rechtstreekse http- of https-adres.") from None
-            raise ValueError(f"OpenWrt /ubus antwoordt met HTTP {error.code}.") from None
-        except (URLError, TimeoutError):
-            raise Unreachable("OpenWrt /ubus is niet bereikbaar. Controleer het LAN-adres en HTTPS-certificaat.") from None
-        except (ValueError, UnicodeError):
-            raise ValueError("OpenWrt /ubus gaf geen geldig JSON-antwoord.") from None
+            if error.code in (401, 403):
+                raise AccessDenied(stage, "http", error.code) from None
+            raise RouterRequestError(stage, "http_error", "http", error.code) from None
+        except (URLError, OSError):
+            raise RouterRequestError(stage, "timeout", "transport") from None
+        except (ValueError, RecursionError):
+            raise RouterRequestError(stage, "invalid_response", "json") from None
         if not isinstance(data, dict):
-            raise ValueError("OpenWrt /ubus gaf een onverwacht antwoord.")
+            raise RouterRequestError(stage, "invalid_response", "json")
         error = data.get("error")
         result = data.get("result")
-        if ((isinstance(error, dict) and error.get("code") in (-32002, -32006))
-                or (isinstance(result, list) and result and result[0] == 6)):
-            raise AccessDenied("OpenWrt weigert toegang. Controleer de inloggegevens en leesrechten voor ubus.")
-        if not isinstance(result, list) or len(result) < 2 or result[0] != 0 or not isinstance(result[1], dict):
-            code = result[0] if isinstance(result, list) and result and isinstance(result[0], int) else "onbekend"
-            raise ValueError(f"OpenWrt kan {obj}.{method} niet uitlezen (ubus {code}). Controleer de WAN-interface.")
+        rpc_code = error.get("code") if isinstance(error, dict) else None
+        ubus_code = result[0] if isinstance(result, list) and result else None
+        if rpc_code in (-32002, -32006):
+            raise AccessDenied(stage, "jsonrpc", rpc_code)
+        if ubus_code == 6:
+            raise AccessDenied(stage, "ubus", ubus_code)
+        if type(rpc_code) is int:
+            raise RouterRequestError(stage, "invalid_response", "jsonrpc", rpc_code)
+        if not isinstance(result, list) or len(result) < 2 or ubus_code != 0 or not isinstance(result[1], dict):
+            raise RouterRequestError(stage, "invalid_response", "ubus", ubus_code)
         return result[1]
 
     def login(self, url):
@@ -82,19 +104,19 @@ class OpenWrt:
         result = self.call(url, NULL_SESSION, "session", "login", {"username": user, "password": password})
         session = result.get("ubus_rpc_session", "")
         if not isinstance(session, str) or not SESSION.fullmatch(session) or session == NULL_SESSION:
-            raise ValueError("OpenWrt heeft geen geldige ubus-sessie teruggegeven.")
+            raise RouterRequestError("login", "invalid_session", "ubus")
         self.session = session
 
     def counters(self, url, interface):
         status = self.call(url, self.session, f"network.interface.{interface}", "status", {})
         device = status.get("l3_device") or status.get("device")
         if not status.get("up") or not isinstance(device, str) or not device:
-            raise ValueError(f"De OpenWrt-interface {interface} is niet actief.")
+            raise RouterRequestError("wan_interface", "interface_down", "ubus")
         details = self.call(url, self.session, "network.device", "status", {"name": device})
         statistics = details.get("statistics") or {}
         rx, tx = statistics.get("rx_bytes"), statistics.get("tx_bytes")
         if any(type(value) is not int or not 0 <= value < 2**63 for value in (rx, tx)):
-            raise ValueError(f"OpenWrt geeft geen geldige bytetellers voor {device}.")
+            raise RouterRequestError("wan_device", "invalid_counters", "ubus")
         uptime = status.get("uptime")
         if device != self.device or (type(uptime) is int and self.uptime is not None and uptime < self.uptime):
             self.generation += 1

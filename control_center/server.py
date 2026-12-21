@@ -1,4 +1,5 @@
 """Administrator ingress-only development shell."""
+import logging
 import json
 import re
 import os
@@ -485,6 +486,7 @@ class Handler(BaseHTTPRequestHandler):
                         result = self.app_traffic.report(day, period, source, page)
                 elif view == "wan":
                     result = self.wan_history.report(day, period)
+                    result["collector_active"] = self.router.snapshot["status"] == "reported"
                 else:
                     result = bandwidth_report(database, day, period, view, source, page)
                     if view == "compare":
@@ -564,6 +566,8 @@ Handler.monitor_history = MonitorHistory(
 
 
 if __name__ == "__main__":
+    logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s")
+    logging.getLogger("control_center.router_monitor").setLevel(logging.INFO)
     stop = Event()
     collectors = [
         Thread(target=monitor.run, args=(stop,), daemon=True)
