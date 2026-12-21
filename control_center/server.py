@@ -9,6 +9,7 @@ from threading import Event, Thread, Lock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from . import VERSION
+from .app_traffic import AppTraffic
 from .bandwidth import BandwidthMonitor
 from .bandwidth_report import KINDS, PERIODS, report as bandwidth_report
 from .imported_history import read_import
@@ -54,6 +55,7 @@ class Handler(BaseHTTPRequestHandler):
     settings_store = SettingsStore('/data/control-center')
     migration_store = MigrationStore('/data/control-center')
     bandwidth = BandwidthMonitor()
+    app_traffic = AppTraffic("/data/control-center/app-traffic.sqlite3")
     network = NetworkMonitor()
     dns_settings = DNSSettings('/data/control-center')
     dns = DNSMonitor(dns_settings)
@@ -456,7 +458,7 @@ class Handler(BaseHTTPRequestHandler):
             kind = "application/json"
         elif path == "/api/bandwidth/report":
             try:
-                query = parse_qs(self.path.partition("?")[2], max_num_fields=5)
+                query = parse_qs(self.path.partition("?")[2], max_num_fields=6)
                 period = query.get("period", ["day"])[0]
                 view = query.get("kind", ["host"])[0]
                 source = query.get("source", [""])[0]
@@ -465,7 +467,12 @@ class Handler(BaseHTTPRequestHandler):
                 if period not in PERIODS or view not in (*KINDS, "wan") or len(source) > 250 or not 1 <= page <= 100_000:
                     raise ValueError
                 database = os.environ.get("CONTROL_CENTER_IMPORTED_HISTORY_PATH") or self.migration_store.path("bandwidth")
-                if view == "wan":
+                source_mode = query.get("mode", ["import"])[0]
+                if source_mode not in ("import", "native") or source_mode == "native" and view != "app":
+                    raise ValueError
+                if source_mode == "native":
+                    result = self.app_traffic.report(day, period, source, page)
+                elif view == "wan":
                     result = self.wan_history.report(day, period)
                 else:
                     result = bandwidth_report(database, day, period, view, source, page)
@@ -549,7 +556,7 @@ if __name__ == "__main__":
     stop = Event()
     collectors = [
         Thread(target=monitor.run, args=(stop,), daemon=True)
-        for monitor in (Handler.storage, Handler.bandwidth, Handler.performance, Handler.network, Handler.dns, Handler.router, Handler.zyxel, Handler.monitor_history)
+        for monitor in (Handler.storage, Handler.bandwidth, Handler.app_traffic, Handler.performance, Handler.network, Handler.dns, Handler.router, Handler.zyxel, Handler.monitor_history)
     ]
     with ThreadingHTTPServer(("0.0.0.0", 8099), Handler) as server:
         for collector in collectors:

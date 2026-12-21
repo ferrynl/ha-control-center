@@ -514,7 +514,7 @@ async function loadBandwidth(section, {summary=false}={}) {
   }
   function render(report, live, snapshot){
     output.replaceChildren();
-    state.textContent=(report.native_wan?"OpenWrt WAN · gemeten door Control Center":live?"Live HA Bandwidth":"Geïmporteerde historie")+" · "+report.start+
+    state.textContent=(report.native_wan?"OpenWrt WAN · gemeten door Control Center":report.native_app?"Live apps · gemeten via Supervisor":live?"Live HA Bandwidth":"Geïmporteerde historie")+" · "+report.start+
       (report.end===report.start?"":" t/m "+report.end)+(report.first?" · historie vanaf "+report.first.slice(0,10):"");
     if(live&&typeof report.status?.interface==="string"&&report.status.interface)
       state.textContent+=" · "+report.status.interface.slice(0,100);
@@ -522,12 +522,16 @@ async function loadBandwidth(section, {summary=false}={}) {
       const updated=new Date(report.status.updated);
       if(Number.isFinite(updated.valueOf()))state.textContent+=" · laatste meting "+updated.toLocaleString("nl-NL");
     }
+    if(report.native_app){
+      output.append(element("p","Netwerkverkeer van apps met eigen Supervisor-tellers, inclusief lokaal verkeer. App-bestemmingen worden niet door Supervisor gemeten."));
+    }
     if(report.native_wan)output.append(reportButton("Geïmporteerde historie bekijken",()=>{
       kind="host";source="";origin.value="import";loadReport();
     }));
     const available=report.buckets.length||report.rows.length||report.destinations.length||report.router_buckets?.length||report.modem_buckets?.length;
     if(!available){
       state.textContent=report.native_wan?"Geen OpenWrt-verkeer opgeslagen voor deze datum. Er zijn twee geldige metingen nodig.":
+        report.native_app?"Nog geen gemeten appverkeer voor deze periode. Er zijn twee geldige metingen nodig.":
         breakdowns.has(kind)&&!live?"Geen geïmporteerde metingen voor deze weergave en periode. Live detailverkeer vereist HA Bandwidth.":
         "Geen verkeersmetingen voor deze selectie.";
       const last=report.last?.slice(0,10);
@@ -659,7 +663,7 @@ async function loadBandwidth(section, {summary=false}={}) {
   let refreshTimer, lastRender, staleWan=false;
   function refreshTraffic(){
     if(section.isConnected&&date.value===trafficDate()&&
-      (kind==="wan"||(kind==="host"&&origin.value==="auto"&&!source)))loadReport(1,true);
+      (kind==="wan"||(origin.value==="auto"&&(kind==="app"||kind==="host"&&!source))))loadReport(1,true);
   }
   async function loadReport(page=1, refresh=false, preferHistory=false){
     window.clearTimeout(refreshTimer);
@@ -667,7 +671,7 @@ async function loadBandwidth(section, {summary=false}={}) {
       await fetchReport(page,refresh,preferHistory);
     }finally{
       if(section.isConnected&&date.value===trafficDate()&&
-        (kind==="wan"||(kind==="host"&&origin.value==="auto"&&!source))){
+        (kind==="wan"||(origin.value==="auto"&&(kind==="app"||kind==="host"&&!source)))){
         window.clearTimeout(refreshTimer);
         refreshTimer=window.setTimeout(refreshTraffic,60000);
       }
@@ -707,6 +711,16 @@ async function loadBandwidth(section, {summary=false}={}) {
       staleWan=Boolean(refresh&&lastRender);
       state.textContent=staleWan?"OpenWrt-verversing mislukt · laatst geladen metingen":"OpenWrt-historie is niet beschikbaar.";
       return;
+    }
+    if(kind==="app"&&origin.value==="auto"){
+      const native=await getJSON("api/bandwidth/report?"+new URLSearchParams({
+        ...Object.fromEntries(params),mode:"native",
+      }),AbortSignal.timeout(6000)).catch(()=>null);
+      if(!section.isConnected||current!==generation)return;
+      if(valid(native)&&native.native_app===true){
+        renderLatest(normalize(native),false,null);
+        return;
+      }
     }
     let report=null, live=false;
     const path=origin.value==="import"?null:await livePath;
