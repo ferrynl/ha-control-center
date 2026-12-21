@@ -18,6 +18,20 @@ def publish(path,data):
         if os.path.exists(name):os.unlink(name)
 
 
+def publish_owned(path, data):
+    """Atomically publish into a dedicated directory owned by the worker."""
+    directory = path.parent
+    directory.mkdir(mode=0o755, exist_ok=True)
+    descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        metadata = os.fstat(descriptor)
+        if metadata.st_uid != os.geteuid() or metadata.st_mode & 0o022:
+            raise PermissionError("Evidence directory must be owned by the worker and protected from writes by others.")
+        publish(Path(f"/proc/self/fd/{descriptor}") / path.name, data)
+    finally:
+        os.close(descriptor)
+
+
 SHARED_EVIDENCE_DIRECTORY = Path("/share/control-center-evidence")
 
 

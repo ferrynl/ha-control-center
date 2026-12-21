@@ -14,6 +14,6 @@ python3 - "$work/output/database.json" <<'PY'
 import json, sys
 with open(sys.argv[1]) as stream:
     data = json.load(stream)
-assert data["apps"] == [{"slug": "app_test", "database_bytes": 5}], data
+assert data["apps"] == [{"slug": "app_test", "database_bytes": 5, "database_scope": "sqlite_candidates"}], data
 PY
 test "$(cat "$work/input/app_test/test.db")" = abc

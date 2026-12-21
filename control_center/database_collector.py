@@ -30,4 +30,4 @@ def collect(directory="/data/control-center"):
     root=Path(directory)
     paths=[root/name for name in ("storage-history.sqlite3","database-history.sqlite3","import-bandwidth.sqlite3","import-security.sqlite3","import-bandwidth-archived.sqlite3","import-security-archived.sqlite3") if (root/name).exists()]
     value=measure(paths)
-    return [{"slug":slug,"database_bytes":value}] if value is not None else []
+    return [{"slug":slug,"database_bytes":value,"database_scope":"sqlite"}] if value is not None else []

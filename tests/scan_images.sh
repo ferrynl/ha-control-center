@@ -23,7 +23,7 @@ scan_image() {
   cat "$cache/scan.log"
   rm -f "$cache/image.tar"
 }
-for target in web smart-worker smart-worker-haos database-worker docker-worker cve-worker; do
+for target in web smart-worker smart-worker-haos database-worker database-worker-haos docker-worker cve-worker; do
   image="cc-scan:$target"
   docker build --pull --target "$target" -t "$image" .
   if [[ "$target" == web ]]; then

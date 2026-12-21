@@ -162,10 +162,18 @@ async function loadHistory(panel, app) {
     }
     panel.replaceChildren(heading, note, plotHistory(daily), details,growth.wrapper);
     }
-    panel.append(measurementChart("Database size history", (database?.daily||[]).map(r=>({...r,label:r.day})), [{key:"database_bytes",label:"Database size"}],formatBytes,"line"));
+    const databaseRows=database?.daily||[];
+    const databaseLabels={postgresql:"PostgreSQL files",sqlite:"SQLite files",sqlite_candidates:"SQLite file candidates",legacy:"Earlier measurements"};
+    const databaseScope=row=>Object.hasOwn(databaseLabels,row.database_scope)?row.database_scope:"legacy";
+    const series=[...new Set(databaseRows.map(databaseScope))].map(key=>({key,label:databaseLabels[key]}));
+    panel.append(measurementChart("Database size history",
+      databaseRows.map(row=>({label:row.day,[databaseScope(row)]:row.database_bytes})),series,formatBytes,"line"));
+    if(!databaseRows.length){
+      panel.append(element("p","No database measurements for this app. Start Control Center Database Worker and check whether the database files are in its read-only app configuration mount."));
+    }
     const dbTable=makeTable(["Period","Database growth"]);
     for(const n of [1,7,30]){const value=database?.growth?.[n];addRow(dbTable.rows,[n+" days",value==null?"Unavailable":(value<0?"−":"+")+formatBytes(Math.abs(value))]);}
-    panel.append(element("h3","Database growth"),element("p","Database-specific evidence only; missing measurements are not estimated."),dbTable.wrapper);
+    panel.append(element("h3","Database growth"),element("p",(databaseRows.length?databaseLabels[databaseScope(databaseRows.at(-1))]+". ":"")+"Database files only. PostgreSQL measurements cover base/global files in the local data directory. WAL and external tablespaces are excluded. Missing measurements are not estimated."),dbTable.wrapper);
   } catch {
     if (panel.firstChild === heading) {
       panel.replaceChildren(heading, element("p", "Storage history is unavailable."));

@@ -2,13 +2,18 @@
 import json
 import time
 from pathlib import Path
+from .evidence_io import read_evidence
 from .storage import size
+from .database_history import DATABASE_SCOPES
 from .storage_inventory import valid_slug
-def read(path,now=None):
-    if not path:return []
+HAOS_DATABASE_DIRECTORY = Path("/share/control-center-database")
+MAX_BYTES = 262144
+
+def read(path, now=None, *, managed_directory=None):
+    if not path and managed_directory is None:return []
     try:
-        with Path(path).open("rb") as stream:raw=stream.read(262145)
-        if len(raw)>262144:return []
+        raw = read_evidence(path, "database.json", MAX_BYTES, directory_path=managed_directory, owner=0)
+        if raw is None or len(raw)>MAX_BYTES:return []
         data=json.loads(raw)
         now=time.time() if now is None else now
         stamp=data.get("sampled_at")
@@ -18,6 +23,11 @@ def read(path,now=None):
         for row in data["apps"][:256]:
             if not isinstance(row,dict) or not valid_slug(row.get("slug")):continue
             slug=row["slug"]
-            rows[slug]=None if slug in rows else size(row.get("database_bytes"))
-        return [{"slug":slug,"database_bytes":value} for slug,value in rows.items() if value is not None]
+            value = size(row.get("database_bytes"))
+            scope = row.get("database_scope")
+            measurement = {"slug": slug, "database_bytes": value}
+            if isinstance(scope, str) and scope in DATABASE_SCOPES:
+                measurement["database_scope"] = scope
+            rows[slug] = None if slug in rows or value is None else measurement
+        return [row for row in rows.values() if row is not None]
     except (OSError,ValueError,AttributeError,RecursionError):return []

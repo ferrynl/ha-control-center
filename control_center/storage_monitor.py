@@ -7,7 +7,7 @@ import sqlite3
 from .backup_inventory import collect_backups
 from .storage_inventory import collect
 from .database_collector import collect as collect_databases
-from .database_snapshot import read as read_database_snapshot
+from .database_snapshot import HAOS_DATABASE_DIRECTORY, read as read_database_snapshot
 
 LOGGER = logging.getLogger(__name__)
 REFRESH_SECONDS = 3600
@@ -45,7 +45,9 @@ class StorageMonitor:
 
         if self.database_history is not None:
             try:
-                rows={r['slug']:r for r in read_database_snapshot(os.environ.get('CC_DATABASE_SNAPSHOT'))}
+                rows={r['slug']:r for r in read_database_snapshot(
+                    os.environ.get('CC_DATABASE_SNAPSHOT'), managed_directory=HAOS_DATABASE_DIRECTORY,
+                )}
                 rows.update({r['slug']:r for r in collect_databases()})
                 self.database_history.record(rows.values(),now.date())
             except (OSError, sqlite3.Error):
