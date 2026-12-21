@@ -1,5 +1,6 @@
 """Count IP bytes on one host interface without saving packets or payloads."""
 import argparse
+from contextlib import closing
 from datetime import datetime
 import ipaddress
 import json
@@ -8,16 +9,18 @@ import re
 import socket
 import sqlite3
 import stat
+import tempfile
 from pathlib import Path
 import time
 from threading import Thread
 
 from .bandwidth_report import report
-from .docker_traffic import run as collect_apps
+from .docker_traffic import EMBEDDED_DIRECTORY, run as collect_apps
 from .evidence_io import publish_owned, read_evidence
 from .native_traffic import NativeTrafficHistory
 
 SHARE = Path("/share/control-center-peers")
+EMBEDDED_SHARE = Path("/data/control-center-live/peers")
 DATABASE = "traffic.sqlite3"
 STATUS = "status.json"
 MAX_PEERS = 4096
@@ -72,20 +75,29 @@ def select_interface(configured):
                 defaults.append((int(fields[6]), fields[0]))
     if defaults:
         return min(defaults)[1]
-    raise ValueError("No default IPv4 route. Configure a physical interface in the app options.")
+    routes = Path("/proc/net/ipv6_route").read_text(encoding="ascii").splitlines()
+    for line in routes:
+        fields = line.split()
+        if len(fields) == 10 and fields[0] == "0" * 32 and fields[1] == "00":
+            interface = fields[-1]
+            if INTERFACE.fullmatch(interface) and interface != "lo" and int(fields[8], 16) & 1:
+                defaults.append((int(fields[5], 16), interface))
+    if defaults:
+        return min(defaults)[1]
+    raise ValueError("No default route. Select a host interface in the app configuration.")
 
 
-def report_peers(day, period, source="", page=1):
+def report_peers_from(directory, day, period, source, page):
     try:
         # A root-owned, non-writable directory and regular database are required.
-        raw = read_evidence(None, STATUS, 4096, directory_path=SHARE, owner=0)
+        raw = read_evidence(None, STATUS, 4096, directory_path=directory, owner=0)
         state = json.loads(raw) if raw is not None and len(raw) <= 4096 else {}
-        metadata = (SHARE / DATABASE).lstat()
+        metadata = (directory / DATABASE).lstat()
         if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != 0 or metadata.st_mode & 0o022:
             raise PermissionError("Untrusted peer database")
         if raw is None:
             raise FileNotFoundError
-        data = NativeTrafficHistory(SHARE / DATABASE, "peer").report(day, period, source, page)
+        data = NativeTrafficHistory(directory / DATABASE, "peer").report(day, period, source, page)
         stamp = state.get("checked_at")
         data["collector_active"] = type(stamp) in (float, int) and 0 <= time.time()-stamp <= 150
         return data
@@ -93,19 +105,54 @@ def report_peers(day, period, source="", page=1):
         return {**report(None, day, period, "peer"), "native_peer": True, "collector_active": False}
 
 
-def collect(interface):
+def report_peers(day, period, source="", page=1):
+    current = report_peers_from(EMBEDDED_SHARE, day, period, source, page)
+    if current["buckets"] or current["rows"]:
+        return current
+    previous = report_peers_from(SHARE, day, period, source, page)
+    if previous["buckets"] or previous["rows"]:
+        previous["collector_active"] |= current["collector_active"]
+        return previous
+    return current if current["collector_active"] else previous
+
+
+def seed_peer_history(path):
+    """Continue the former companion's history in the embedded database."""
+    if path.exists():
+        return
+    legacy = SHARE / DATABASE
+    try:
+        # Validate both the companion's directory and its database.
+        if read_evidence(None, STATUS, 4096, directory_path=SHARE, owner=0) is None:
+            return
+        metadata = legacy.lstat()
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != 0 or metadata.st_mode & 0o022:
+            return
+        with tempfile.TemporaryDirectory(dir=path.parent) as work:
+            temporary = Path(work) / DATABASE
+            with closing(sqlite3.connect(legacy.as_uri() + "?mode=ro", uri=True, timeout=1)) as source:
+                source.execute("PRAGMA trusted_schema = OFF")
+                with closing(sqlite3.connect(temporary, timeout=1)) as destination:
+                    source.backup(destination)
+            os.replace(temporary, path)
+    except (OSError, sqlite3.Error):
+        print("Could not carry over the previous IP history.", flush=True)
+
+
+def collect(interface, directory=SHARE):
     os.umask(0o022)
-    SHARE.mkdir(mode=0o755, exist_ok=True)
-    metadata = SHARE.lstat()
+    directory.mkdir(mode=0o755, exist_ok=True)
+    metadata = directory.lstat()
     if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != 0 or metadata.st_mode & 0o022:
         raise PermissionError("Untrusted peer evidence directory")
-    path = SHARE / DATABASE
+    path = directory / DATABASE
     try:
         metadata = path.lstat()
         if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != 0 or metadata.st_mode & 0o022:
             raise PermissionError("Untrusted peer database")
     except FileNotFoundError:
-        pass
+        if directory == EMBEDDED_SHARE:
+            seed_peer_history(path)
     history = NativeTrafficHistory(path, "peer")
     totals = {}
     next_write = time.monotonic()
@@ -117,7 +164,7 @@ def collect(interface):
                 try:
                     history.record_deltas(totals)
                     totals.clear()
-                    publish_owned(SHARE / STATUS, {"checked_at": time.time()})
+                    publish_owned(directory / STATUS, {"checked_at": time.time()})
                 except (OSError, sqlite3.Error):
                     print("Could not write live IP counters.", flush=True)
                 next_write = time.monotonic() + 30
@@ -141,6 +188,7 @@ def collect(interface):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--interface", default="auto")
+    parser.add_argument("--embedded", action="store_true")
     args = parser.parse_args()
     configured = args.interface
     options = Path("/data/options.json")
@@ -150,10 +198,20 @@ def main():
         configured = data.get("interface", "auto")
     if not isinstance(configured, str):
         raise SystemExit("Invalid configured interface")
-    Thread(target=collect_apps, daemon=True).start()
+    peer_directory = EMBEDDED_SHARE if args.embedded else SHARE
+    if args.embedded:
+        os.umask(0o022)
+        parent = peer_directory.parent
+        parent.mkdir(mode=0o755, exist_ok=True)
+        metadata = parent.lstat()
+        if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != 0 or metadata.st_mode & 0o022:
+            raise SystemExit("Untrusted embedded traffic directory")
+        Thread(target=collect_apps, args=(EMBEDDED_DIRECTORY,), daemon=True).start()
+    else:
+        Thread(target=collect_apps, daemon=True).start()
     while True:
         try:
-            collect(select_interface(configured))
+            collect(select_interface(configured), peer_directory)
         except (OSError, ValueError) as error:
             print(f"Cannot start IP measurement: {error}", flush=True)
             time.sleep(30)

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## [1.0.6](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.6)
+
+- Run app and IP traffic collection within Home Control Center. Continue existing traffic history and keep the dashboard focused on measurements. Show a short OpenWrt connection status and retry with a fresh session. [#4](https://github.com/ferrynl/ha-control-center/issues/4)
+
 ## [1.0.5](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.5)
 
 - Measure live app traffic directly from Docker through the Traffic Worker, keep existing hourly app history, and link to imported measurements when a period is empty. [#4](https://github.com/ferrynl/ha-control-center/issues/4)
