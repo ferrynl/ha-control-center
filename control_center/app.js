@@ -536,6 +536,8 @@ async function loadBandwidth(section, {summary=false}={}) {
     if(report.native_app&&report.collector){
       const collector=report.collector;
       const messages={
+        docker:`${collector.sampled} van ${collector.running??0} draaiende apps leveren Docker-netwerktellers op. `+
+          `${collector.shared??0} zonder eigen netwerk · ${collector.unavailable??0} zonder leesbare statistieken.`,
         starting:"Apps ophalen bij Home Assistant Supervisor…",
         inventory_unavailable:"Control Center kan de applijst van Home Assistant Supervisor niet ophalen.",
         storage_error:"Control Center kan de appmetingen niet opslaan.",
@@ -543,10 +545,16 @@ async function loadBandwidth(section, {summary=false}={}) {
           `${collector.sampled} van ${collector.running} draaiende apps leveren netwerktellers op. `+
           `${collector.stats_unavailable} zonder leesbare statistieken · ${collector.zero_counters} met alleen nultellers.`
       };
-      output.append(element("p",messages[collector.status]));
+      if(messages[collector.status])output.append(element("p",messages[collector.status]));
+      if(collector.worker==="worker_missing")
+        output.append(element("p","Installeer of werk Control Center Traffic Worker bij via de appwinkel en start de worker voor directe appmetingen."));
+      if(collector.worker==="docker_unavailable")
+        output.append(element("p","De Traffic Worker kan Docker niet lezen. Schakel Beschermingsmodus alleen voor deze worker uit en herstart hem. Hierdoor krijgt de worker toegang tot de Docker API van de host."));
+      if(collector.status==="docker"&&collector.sampled>0&&!report.buckets.length)
+        output.append(element("p","Voor een nieuw verkeerstotaal zijn twee Docker-metingen nodig. Kies een andere datum als je oudere metingen zoekt."));
     }
     if(report.native_app){
-      output.append(element("p","Netwerkverkeer van apps met eigen Supervisor-tellers, inclusief lokaal verkeer. App-bestemmingen worden niet door Supervisor gemeten."));
+      output.append(element("p","Appmetingen tellen download en upload per containernetwerk, inclusief lokaal verkeer. Via Geïmporteerde historie vind je eerder overgezette metingen."));
     }
     if(report.native_wan)output.append(reportButton("Geïmporteerde historie bekijken",()=>{
       kind="host";source="";origin.value="import";loadReport();
@@ -558,8 +566,10 @@ async function loadBandwidth(section, {summary=false}={}) {
         breakdowns.has(kind)&&!live?"Geen geïmporteerde metingen voor deze weergave en periode. Live detailverkeer vereist HA Bandwidth.":
         "Geen verkeersmetingen voor deze selectie.";
       const last=report.last?.slice(0,10);
-      if(!(report.native_wan||report.native_app||report.native_peer||report.native_device)&&/^\d{4}-\d{2}-\d{2}$/.test(last||"")&&last!==date.value)
-        output.append(reportButton("Laatste importdatum ("+last+")",()=>{date.value=last;loadReport();}));
+      if(/^\d{4}-\d{2}-\d{2}$/.test(last||"")&&last!==date.value)
+        output.append(reportButton("Laatste meting ("+last+")",()=>{date.value=last;loadReport();}));
+      if(report.native_app||report.native_peer||report.native_device)
+        output.append(reportButton("Geïmporteerde historie bekijken",()=>{origin.value="import";source="";loadReport(1,false,true);}));
       if(!breakdowns.has(kind)&&origin.value!=="import"&&period==="day"&&date.value===trafficDate())fallback(snapshot);
       return;
     }

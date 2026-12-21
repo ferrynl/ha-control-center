@@ -35,7 +35,7 @@ class NativeTrafficHistory:
         cutoff = (at - timedelta(days=RETENTION_DAYS)).strftime("%Y-%m-%dT%H")
         db.execute("DELETE FROM bandwidth_traffic WHERE hour < ?", (cutoff,))
 
-    def record(self, at, readings, generation=""):
+    def record(self, at, readings, generation="", *, generations=None):
         hour = at.strftime("%Y-%m-%dT%H")
         stamp = at.timestamp()
         deltas = []
@@ -48,6 +48,7 @@ class NativeTrafficHistory:
                 ) WITHOUT ROWID
             """)
             for source, label, rx, tx in readings:
+                current_generation = generations.get(source, generation) if generations else generation
                 previous = db.execute(
                     "SELECT stamp, generation, rx, tx FROM traffic_baseline WHERE source=?", (source,)
                 ).fetchone()
@@ -55,10 +56,10 @@ class NativeTrafficHistory:
                     last, old_generation, old_rx, old_tx = previous
                     if stamp <= last:
                         continue
-                    if generation == old_generation and stamp-last <= MAX_GAP and rx >= old_rx and tx >= old_tx:
+                    if current_generation == old_generation and stamp-last <= MAX_GAP and rx >= old_rx and tx >= old_tx:
                         deltas.append((hour, self.kind, source, label, rx-old_rx, tx-old_tx))
                 db.execute("INSERT OR REPLACE INTO traffic_baseline VALUES (?, ?, ?, ?, ?)",
-                           (source, stamp, generation, rx, tx))
+                           (source, stamp, current_generation, rx, tx))
             db.execute("DELETE FROM traffic_baseline WHERE stamp < ?", (stamp-MAX_GAP,))
             self.add(db, deltas, at)
 

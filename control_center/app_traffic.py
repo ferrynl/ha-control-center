@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 import sqlite3
 
+from .docker_traffic import CONTAINER_ID, snapshot
 from .native_traffic import NativeTrafficHistory
 from .storage import size
 from .storage_inventory import valid_slug
@@ -39,10 +40,36 @@ class AppTraffic(NativeTrafficHistory):
         self.collector = {"status": "starting"}
 
     def collect(self, pool):
+        worker = snapshot()
+        if worker and worker.get("status") == "checked":
+            rows, generations = [], {}
+            candidates = worker.get("rows")
+            for row in candidates[:MAX_APPS] if isinstance(candidates, list) else ():
+                if not isinstance(row, list) or len(row) != 5:
+                    continue
+                slug, label, rx, tx, generation = row
+                if (not valid_slug(slug) or not isinstance(label, str)
+                        or size(rx) is None or size(tx) is None
+                        or not isinstance(generation, str) or not CONTAINER_ID.fullmatch(generation)):
+                    continue
+                rows.append((slug, label[:120], rx, tx))
+                generations[slug] = "docker:" + generation
+            counts = {key: worker[key] for key in ("running", "shared", "unavailable")
+                      if type(worker.get(key)) is int and 0 <= worker[key] <= MAX_APPS}
+            try:
+                at = datetime.fromtimestamp(worker["checked_at"]).astimezone()
+                self.record(at, rows, generations=generations)
+            except (OSError, sqlite3.Error):
+                self.collector = {"status": "storage_error"}
+                return
+            self.collector = {"status": "docker", "sampled": len(rows), **counts}
+            return
+
+        worker_status = "docker_unavailable" if worker else "worker_missing"
         inventory = read("/addons")
         apps = inventory.get("addons") if isinstance(inventory, dict) else None
         if not isinstance(apps, list):
-            self.collector = {"status": "inventory_unavailable"}
+            self.collector = {"status": "inventory_unavailable", "worker": worker_status}
             return
         running = [
             app for app in apps[:MAX_APPS] if isinstance(app, dict)
@@ -60,7 +87,7 @@ class AppTraffic(NativeTrafficHistory):
         except (OSError, sqlite3.Error):
             self.collector = {"status": "storage_error", **counts}
             return
-        self.collector = {"status": "checked", **counts}
+        self.collector = {"status": "checked", "worker": worker_status, **counts}
 
     def report(self, day, period, source="", page=1):
         return {**super().report(day, period, source, page), "collector": self.collector}
