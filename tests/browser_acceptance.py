@@ -438,7 +438,7 @@ with sync_playwright() as p:
         security.get_by_text("Alle opgeslagen CVE-bevindingen zijn gewist.", exact=False).wait_for()
 
         navigate("network")
-        page.get_by_text("Upload · Sensor bestaat niet in Home Assistant.").wait_for()
+        page.get_by_text("Uploadteller niet beschikbaar.").wait_for()
         page.get_by_role("row").filter(has_text="Home Assistant WAN-sensoren").get_by_role("cell",name="1,02 kB",exact=True).wait_for()
         navigate("network-settings")
         assert page.locator('#navigation a[href="#migration"]').count()==0

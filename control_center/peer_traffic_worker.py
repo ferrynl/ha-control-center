@@ -130,11 +130,15 @@ def seed_peer_history(path):
             return
         with tempfile.TemporaryDirectory(dir=path.parent) as work:
             temporary = Path(work) / DATABASE
+            fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o640)
+            try:
+                os.fchown(fd, 0, 10001)
+            finally:
+                os.close(fd)
             with closing(sqlite3.connect(legacy.as_uri() + "?mode=ro", uri=True, timeout=1)) as source:
                 source.execute("PRAGMA trusted_schema = OFF")
                 with closing(sqlite3.connect(temporary, timeout=1)) as destination:
                     source.backup(destination)
-            os.chmod(temporary, 0o644)
             os.replace(temporary, path)
     except (OSError, sqlite3.Error):
         print("Could not carry over the previous IP history.", flush=True)
@@ -201,12 +205,12 @@ def main():
         raise SystemExit("Invalid configured interface")
     peer_directory = EMBEDDED_SHARE if args.embedded else SHARE
     if args.embedded:
+        os.umask(0o022)
         parent = peer_directory.parent
         parent.mkdir(mode=0o755, exist_ok=True)
         metadata = parent.lstat()
         if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != 0 or metadata.st_mode & 0o022:
             raise SystemExit("Untrusted embedded traffic directory")
-        os.chmod(parent, 0o755)
         Thread(target=collect_apps, args=(EMBEDDED_DIRECTORY,), daemon=True).start()
     else:
         Thread(target=collect_apps, daemon=True).start()
