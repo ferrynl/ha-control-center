@@ -121,3 +121,10 @@ cache. Older or manually launched workers cannot use the Security scan controls.
 Install **Control Center SMART Worker** alongside a matching Control Center release. The worker starts manually by default. Supervisor protection must be disabled for the worker if hardware access is otherwise blocked. This grants broad host access to that companion; the web app remains unprivileged and reads a bounded snapshot from its existing read-only share.
 
 The worker uses fixed SMART read commands for up to eight SATA or NVMe block devices and reports sanitized metrics every five minutes via `/share/control-center-smart/smart.json`. The app shows fresh measurements, permission failures, unsupported devices or a stale snapshot. A container fixture verifies the snapshot contract. Physical SATA/NVMe capability and any USB bridge restrictions must be validated on the user's Home Assistant OS host. [#2](https://github.com/ferrynl/ha-control-center/issues/2)
+
+
+## Home Assistant OS database companion
+
+Install and start **Control Center Database Worker** alongside a matching Control Center release. Supervisor mounts app configuration directories read-only at `/addon_configs`. The worker writes only normalized per-app measurements to `/share/control-center-database/database.json` every hour. Control Center imports the snapshot on its storage refresh.
+
+PostgreSQL coverage is limited to regular files under local cluster `base` and `global` directories. External tablespaces, WAL and private app data paths are outside scope. SQLite measurements based on filenames are labeled as candidates. Growth compares daily endpoints with the same measurement scope. No database contents or credentials are opened. [#3](https://github.com/ferrynl/ha-control-center/issues/3)

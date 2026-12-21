@@ -52,6 +52,8 @@ jobs:
       - run: docker run --rm --network none --entrypoint /bin/sh control-center-smart:test -c 'test -x /usr/sbin/smartctl'
       - run: docker build --target smart-worker-haos -t control-center-smart:haos .
       - run: bash tests/haos_smart_acceptance.sh control-center-smart:haos
+      - run: docker build --target database-worker-haos -t control-center-database:haos .
+      - run: bash tests/haos_database_acceptance.sh control-center-database:haos
   workers:
     strategy:
       fail-fast: false

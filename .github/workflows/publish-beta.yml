@@ -98,6 +98,10 @@ jobs:
             --label "org.opencontainers.image.revision=$SOURCE_SHA" -t control-center:smart-worker .
           test "$(docker image inspect --format '{{.Architecture}}' control-center:smart-worker)" = "$PLATFORM"
           bash tests/haos_smart_acceptance.sh control-center:smart-worker
+          docker build --pull --target database-worker-haos --build-arg "CC_VERSION=$VERSION" --build-arg "CC_HASS_ARCH=$ARCH" \
+            --label "org.opencontainers.image.revision=$SOURCE_SHA" -t control-center:database-worker .
+          test "$(docker image inspect --format '{{.Architecture}}' control-center:database-worker)" = "$PLATFORM"
+          bash tests/haos_database_acceptance.sh control-center:database-worker
       - name: Scan the exact image for vulnerabilities
         run: |
           set -euo pipefail
@@ -105,7 +109,7 @@ jobs:
           curl --fail --silent --show-error --location --retry 2 "$SCANNER_URL" -o "$archive"
           printf '%s  %s\n' "$SCANNER_SHA" "$archive" | sha256sum --check
           tar -xzf "$archive" -C "$RUNNER_TEMP" trivy
-          for target in beta cve-worker docker-worker smart-worker; do
+          for target in beta cve-worker docker-worker smart-worker database-worker; do
             "$RUNNER_TEMP/trivy" image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 \
               --db-repository ghcr.io/aquasecurity/trivy-db:2 \
               --db-repository mirror.gcr.io/aquasec/trivy-db:2 \
@@ -117,7 +121,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          for target in beta cve-worker docker-worker smart-worker; do
+          for target in beta cve-worker docker-worker smart-worker database-worker; do
             suffix="$target-"
             if [[ "$target" == beta ]]; then suffix=""; fi
             image="ghcr.io/ferrynl/ha-control-center-$suffix$ARCH:$VERSION"
