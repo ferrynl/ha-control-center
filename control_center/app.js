@@ -428,7 +428,9 @@ async function loadBandwidth(section, {summary=false}={}) {
   const liveButton=element("button","Live");
   liveButton.type="button";
   liveButton.addEventListener("click",()=>{
-    origin.value="live";kind="host";source="";period="day";date.value=trafficDate();loadReport();
+    origin.value="auto";
+    if(!breakdowns.has(kind)&&kind!=="wan")kind="host";
+    source="";period="day";date.value=trafficDate();loadReport();
   });
   toolbar.append(periods,dateLabel,todayButton,origin,liveButton);
   const output=element("div");
