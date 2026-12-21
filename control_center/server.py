@@ -1,4 +1,5 @@
 """Administrator ingress-only development shell."""
+import logging
 import json
 import re
 import os
@@ -565,6 +566,8 @@ Handler.monitor_history = MonitorHistory(
 
 
 if __name__ == "__main__":
+    logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s")
+    logging.getLogger("control_center.router_monitor").setLevel(logging.INFO)
     stop = Event()
     collectors = [
         Thread(target=monitor.run, args=(stop,), daemon=True)

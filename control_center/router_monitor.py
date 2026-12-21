@@ -3,11 +3,14 @@ import os
 import hashlib
 import sqlite3
 import ipaddress
+import logging
 from threading import Event
 from urllib.parse import urlsplit
 from datetime import datetime,timezone
-from .openwrt_wan import AccessDenied, OpenWrt, Unreachable, ubus_url
+from .openwrt_wan import OpenWrt, RouterRequestError, ubus_url
 from .router_traffic import device_readings
+
+LOGGER = logging.getLogger(__name__)
 
 def settings():
     url=os.environ.get("CC_OPENWRT_URL","")
@@ -27,14 +30,31 @@ def sample(client, history=None):
                 # A history write failure does not invalidate the current counters.
                 pass
         return {"status":"reported","rx":rx,"tx":tx,"checked_at":now.isoformat(),"scope":"Cumulative WAN device counters, not daily totals"}
-    except AccessDenied as error:
+    except RouterRequestError as error:
         return {"status": "unavailable", "rx": None, "tx": None,
-                "reason": "access_denied", "access_stage": error.stage}
-    except (OSError, Unreachable):
+                "reason": error.reason, "access_stage": error.stage,
+                "protocol": error.protocol, "code": error.code}
+    except OSError:
         reason = "timeout"
     except (ValueError, TypeError, AttributeError, RecursionError):
         reason = "invalid_response"
     return {"status": "unavailable", "rx": None, "tx": None, "reason": reason}
+
+def report_failure(previous, stream, failure):
+    if failure == previous:
+        return failure
+    if failure is None:
+        if previous is not None:
+            LOGGER.info("OpenWrt %s meting hersteld", stream)
+        return None
+    stage, reason, protocol, code = failure
+    LOGGER.warning(
+        "OpenWrt %s meting mislukt | stap=%s reden=%s protocol=%s code=%s",
+        stream, stage, reason, protocol, code if code is not None else "-",
+    )
+    return failure
+
+
 class RouterMonitor:
     def __init__(self, store=None, history=None, device_history=None):
         self.refresh = Event()
@@ -47,6 +67,7 @@ class RouterMonitor:
     def run(self, stop):
         previous = None
         client = None
+        wan_failure = devices_failure = None
         while not stop.is_set():
             self.refresh.clear()
             try:
@@ -57,23 +78,47 @@ class RouterMonitor:
                     client = previous = None
                     self.snapshot = {"status": "not_configured"}
                     self.device_status = "not_configured"
+                    wan_failure = devices_failure = None
                 else:
                     if client is None or config != previous:
                         client = OpenWrt(config)
                         previous = config
+                        wan_failure = devices_failure = None
                     self.snapshot = sample(client, self.history)
+                    failure = None
                     if self.snapshot["status"] != "reported":
+                        failure = (
+                            self.snapshot.get("access_stage", "wan"),
+                            self.snapshot["reason"],
+                            self.snapshot.get("protocol", "-"),
+                            self.snapshot.get("code"),
+                        )
                         client.session = ""
+                    wan_failure = report_failure(wan_failure, "WAN", failure)
                     if self.device_history is not None:
                         try:
                             url, period, readings = device_readings(client)
                             identity = hashlib.sha256(f"{url}/{period}".encode()).hexdigest()
                             self.device_history.record(datetime.now().astimezone(), readings, identity)
                             self.device_status = "reported" if readings else "no_devices"
-                        except (OSError, ValueError, TypeError, AttributeError, RecursionError, sqlite3.Error):
+                            devices_failure = report_failure(devices_failure, "apparaten", None)
+                        except RouterRequestError as error:
                             self.device_status = "unavailable"
+                            devices_failure = report_failure(
+                                devices_failure, "apparaten",
+                                (error.stage, error.reason, error.protocol, error.code),
+                            )
+                        except (OSError, ValueError, TypeError, AttributeError, RecursionError, sqlite3.Error) as error:
+                            self.device_status = "unavailable"
+                            reason = "history_write" if isinstance(error, sqlite3.Error) else "invalid_response"
+                            devices_failure = report_failure(
+                                devices_failure, "apparaten", ("bandwidth_monitor", reason, "-", None),
+                            )
             except (OSError, ValueError, TypeError, RecursionError):
                 client = previous = None
                 self.snapshot = {"status": "invalid_configuration"}
                 self.device_status = "invalid_configuration"
+                wan_failure = report_failure(
+                    wan_failure, "WAN", ("configuration", "invalid_configuration", "-", None),
+                )
             self.refresh.wait(60)

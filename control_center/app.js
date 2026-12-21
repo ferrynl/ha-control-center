@@ -2336,7 +2336,11 @@ async function loadNetwork(section){
           wan_interface:"OpenWrt weigert leestoegang tot de WAN-interface.",
           wan_device:"OpenWrt weigert leestoegang tot de WAN-tellers."
         }[value.access_stage]||"OpenWrt weigert toegang."),
-        timeout:"OpenWrt reageert niet.",
+        timeout:"OpenWrt is niet bereikbaar.",
+        http_error:"OpenWrt geeft een HTTP-fout. Zie de app-logboeken.",
+        invalid_session:"OpenWrt geeft geen bruikbare sessie terug.",
+        interface_down:"De ingestelde WAN-interface is niet actief.",
+        invalid_counters:"De WAN-interface levert geen bruikbare tellers.",
         invalid_response:"WAN-tellers konden niet worden gelezen."
       }[value.reason]||""));
       card.append(networkLink("OpenWrt-instellingen","network-settings"));
