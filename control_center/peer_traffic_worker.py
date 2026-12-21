@@ -130,11 +130,6 @@ def seed_peer_history(path):
             return
         with tempfile.TemporaryDirectory(dir=path.parent) as work:
             temporary = Path(work) / DATABASE
-            fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o640)
-            try:
-                os.fchown(fd, 0, 10001)
-            finally:
-                os.close(fd)
             with closing(sqlite3.connect(legacy.as_uri() + "?mode=ro", uri=True, timeout=1)) as source:
                 source.execute("PRAGMA trusted_schema = OFF")
                 with closing(sqlite3.connect(temporary, timeout=1)) as destination:
