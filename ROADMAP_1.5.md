@@ -8,6 +8,128 @@
 
 > Concept design with synthetic data. Features and dates are proposals, not release commitments.
 
+## Product vision / Productvisie
+
+> From monitoring to actionable insight. Van losse metingen naar één centraal beheercentrum.
+
+### 01 · Network Intelligence
+
+![Network Intelligence concept dashboard](docs/roadmap/network.svg)
+
+**Nederlands**
+
+- Interactieve netwerkkaart met live datastromen, verplaatsbare apparaten en groepen.
+- Automatische apparaatherkenning, verbindingshistorie en WiFi-kwaliteit per apparaat.
+- Congestieanalyse tijdens streaming, meerdere routers, IPv4 en IPv6.
+- OpenWrt, Zyxel en NextDNS in één overzicht.
+
+<details>
+<summary>English feature overview</summary>
+
+- Interactive topology with live traffic, movable devices and groups.
+- Device discovery, connection history and per-device Wi-Fi quality.
+- Streaming congestion analysis, multiple routers, IPv4 and IPv6.
+- Unified OpenWrt, Zyxel and NextDNS overview.
+
+</details>
+
+### 02 · Security Command Center
+
+![Security Command Center concept dashboard](docs/roadmap/security.svg)
+
+**Nederlands**
+
+- Uitlegbare securityscore van 0 tot 100, inclusief scandekking.
+- Kwetsbaarheden per apparaat, firmwarecontrole voor OpenWrt en certificaatverval.
+- Verdachte verbindingen signaleren, incidenttijdlijn en geprioriteerde aanbevelingen.
+- Dagelijkse en wekelijkse rapporten; ontbrekend bewijs blijft zichtbaar.
+
+<details>
+<summary>English feature overview</summary>
+
+- Explainable 0–100 security score with scan coverage.
+- Per-device vulnerabilities, OpenWrt firmware and certificate expiry checks.
+- Suspicious connection signals, incident timeline and prioritized recommendations.
+- Daily and weekly reports; missing evidence remains visible.
+
+</details>
+
+### 03 · Infrastructure Center
+
+![Infrastructure Center concept dashboard](docs/roadmap/infrastructure.svg)
+
+**Nederlands**
+
+- Meerdere VPS'en en lokale servers toevoegen; optionele Coolify- en Docker-integraties.
+- CPU, RAM, swap, opslag en container-restarts met historie.
+- Databasegroei, opslagvisualisatie per map en afwijkende resourcebelasting.
+- Centrale back-upstatus en herstelcontrole; alleen uitleesrechten voor monitoring.
+
+<details>
+<summary>English feature overview</summary>
+
+- Multiple VPS and local hosts; optional Coolify and Docker integrations.
+- CPU, RAM, swap, storage and container restart history.
+- Database growth, directory storage visualization and resource anomalies.
+- Central backup status and restore verification; read-only monitoring.
+
+</details>
+
+### 04 · Smart Health Center
+
+![Smart Health Center concept dashboard](docs/roadmap/health.svg)
+
+**Nederlands**
+
+- Historie van DNS, ping, jitter, packet loss en beschikbaarheid.
+- Correlatie van incidenten met WiFi-belasting, collectorstatus en systeemdruk.
+- Capaciteitstrends en waarschuwingen met concrete mogelijke oorzaken.
+- Interactieve grafieken, tijdlijn en dagelijkse gezondheidssamenvatting.
+
+<details>
+<summary>English feature overview</summary>
+
+- DNS, ping, jitter, packet loss and availability history.
+- Correlate incidents with Wi-Fi utilization, collector status and system pressure.
+- Capacity trends and alerts with possible causes.
+- Interactive charts, timeline and daily health summary.
+
+</details>
+
+### 05 · Control Center AI
+
+![Control Center AI concept dashboard](docs/roadmap/ai.svg)
+
+**Nederlands**
+
+- Optionele lokale Ollama-integratie, standaard uitgeschakeld.
+- Automatische incidentsamenvattingen en analyse van foutmeldingen.
+- Afwijkend netwerkgedrag en mogelijke opslagproblemen voorspellen.
+- Optimalisatievoorstellen met bewijs en onzekerheid; nooit zelfstandig instellingen wijzigen.
+
+<details>
+<summary>English feature overview</summary>
+
+- Optional local Ollama integration, disabled by default.
+- Automatic incident summaries and log analysis.
+- Detect abnormal network behavior and forecast potential storage issues.
+- Optimization suggestions with evidence and uncertainty; no autonomous configuration changes.
+
+</details>
+
+## Engineering & Quality / Technische kwaliteit
+
+| Area | Target for 1.5 |
+|---|---|
+| Security | Least privilege, dependency scanning, protected releases |
+| Database | Retention, bounded growth, safe migrations |
+| Testing | Unit, integration, migration and smoke tests |
+| Backup | Restore verification and rollback |
+| UX | Responsive layouts, accessible charts, clear data freshness |
+| Privacy | Local First, optional AI, no mandatory external AI |
+| Documentation | Bilingual Wiki and release notes |
+| Governance | English issues, owners, labels, milestones and evidence |
+
 ## English
 
 | Release | Target | Focus |
