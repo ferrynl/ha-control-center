@@ -12,6 +12,7 @@ from .evidence_io import publish_owned, read_evidence
 from .storage import size
 
 DIRECTORY = Path("/share/control-center-app-traffic")
+EMBEDDED_DIRECTORY = Path("/data/control-center-live/apps")
 SNAPSHOT = "counters.json"
 LIMIT = 262144
 CONTAINERS = "/containers/json"
@@ -109,19 +110,19 @@ def collect(pool, request=docker_get):
             "running": len(running), "shared": shared, "unavailable": len(results) - len(rows)}
 
 
-def run():
+def run(directory=DIRECTORY):
     with ThreadPoolExecutor(max_workers=8) as pool:
         while True:
             try:
-                publish_owned(DIRECTORY / SNAPSHOT, collect(pool))
+                publish_owned(directory / SNAPSHOT, collect(pool))
             except OSError:
                 print("Could not publish Docker app traffic counters.", flush=True)
             time.sleep(30)
 
 
-def snapshot():
+def read_snapshot(directory):
     try:
-        raw = read_evidence(None, SNAPSHOT, LIMIT, directory_path=DIRECTORY, owner=0)
+        raw = read_evidence(None, SNAPSHOT, LIMIT, directory_path=directory, owner=0)
         if raw is None or len(raw) > LIMIT:
             return None
         data = json.loads(raw)
@@ -131,3 +132,6 @@ def snapshot():
         return data
     except (OSError, ValueError, RecursionError):
         return None
+
+def snapshot():
+    return read_snapshot(EMBEDDED_DIRECTORY) or read_snapshot(DIRECTORY)

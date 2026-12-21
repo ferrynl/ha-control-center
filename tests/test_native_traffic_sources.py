@@ -5,7 +5,8 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from control_center.native_traffic import NativeTrafficHistory
-from control_center.peer_traffic_worker import OUTGOING, packet_counter
+from unittest.mock import patch
+from control_center.peer_traffic_worker import OUTGOING, packet_counter, select_interface
 from control_center.router_traffic import device_counters
 
 
@@ -44,3 +45,10 @@ class NativeTrafficSourceTests(unittest.TestCase):
             history.record_deltas({(hour, "198.51.100.5"): (5, 1)})
             rows = history.report(now.date(), "day")["rows"]
             self.assertEqual(rows, [{"source": "198.51.100.5", "label": "198.51.100.5", "rx": 19, "tx": 9}])
+
+
+class InterfaceSelectionTests(unittest.TestCase):
+    def test_auto_uses_ipv6_default_when_ipv4_has_no_default(self):
+        ipv6 = "00000000000000000000000000000000 00 00000000000000000000000000000000 00 fe800000000000000000000000000001 00000100 00000000 00000000 00000003 eth0"
+        with patch("control_center.peer_traffic_worker.Path.read_text", side_effect=["Iface Destination", ipv6]):
+            self.assertEqual(select_interface("auto"), "eth0")

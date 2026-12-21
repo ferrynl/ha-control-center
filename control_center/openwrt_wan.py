@@ -18,6 +18,10 @@ class AccessDenied(ValueError):
     pass
 
 
+class Unreachable(ValueError):
+    pass
+
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, request, fp, code, message, headers, new_url):
         return None
@@ -55,7 +59,7 @@ class OpenWrt:
                 raise ValueError("OpenWrt stuurt een omleiding. Gebruik het rechtstreekse http- of https-adres.") from None
             raise ValueError(f"OpenWrt /ubus antwoordt met HTTP {error.code}.") from None
         except (URLError, TimeoutError):
-            raise ValueError("OpenWrt /ubus is niet bereikbaar. Controleer het LAN-adres en HTTPS-certificaat.") from None
+            raise Unreachable("OpenWrt /ubus is niet bereikbaar. Controleer het LAN-adres en HTTPS-certificaat.") from None
         except (ValueError, UnicodeError):
             raise ValueError("OpenWrt /ubus gaf geen geldig JSON-antwoord.") from None
         if not isinstance(data, dict):

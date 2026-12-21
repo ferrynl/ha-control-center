@@ -2,6 +2,7 @@
 import ctypes
 import os
 import stat
+import subprocess
 import sys
 
 UID = GID = 10001
@@ -49,6 +50,11 @@ def main():
     try:
         if os.getuid() == 0:
             prepare_history_directory()
+            if os.environ.get("CC_EMBEDDED_TRAFFIC") == "1":
+                subprocess.Popen(
+                    [sys.executable, "-m", "control_center.peer_traffic_worker", "--embedded"],
+                    env={"PATH": os.defpath, "TZ": os.environ.get("TZ", "UTC")},
+                )
             os.setgroups([])
             os.setgid(GID)
             os.setuid(UID)

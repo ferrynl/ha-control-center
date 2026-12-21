@@ -3,9 +3,10 @@ import os
 import hashlib
 import sqlite3
 import ipaddress
+from threading import Event
 from urllib.parse import urlsplit
 from datetime import datetime,timezone
-from .openwrt_wan import OpenWrt,ubus_url
+from .openwrt_wan import AccessDenied, OpenWrt, Unreachable, ubus_url
 from .router_traffic import device_readings
 
 def settings():
@@ -26,10 +27,16 @@ def sample(client, history=None):
                 # A history write failure does not invalidate the current counters.
                 pass
         return {"status":"reported","rx":rx,"tx":tx,"checked_at":now.isoformat(),"scope":"Cumulative WAN device counters, not daily totals"}
-    except (OSError,ValueError,TypeError,AttributeError,RecursionError):
-        return {"status":"unavailable","rx":None,"tx":None}
+    except AccessDenied:
+        reason = "access_denied"
+    except (OSError, Unreachable):
+        reason = "timeout"
+    except (ValueError, TypeError, AttributeError, RecursionError):
+        reason = "invalid_response"
+    return {"status": "unavailable", "rx": None, "tx": None, "reason": reason}
 class RouterMonitor:
     def __init__(self, store=None, history=None, device_history=None):
+        self.refresh = Event()
         self.store = store
         self.history = history
         self.device_history = device_history
@@ -40,6 +47,7 @@ class RouterMonitor:
         previous = None
         client = None
         while not stop.is_set():
+            self.refresh.clear()
             try:
                 config = self.store.collector_config() if self.store else None
                 if config is None:
@@ -53,16 +61,18 @@ class RouterMonitor:
                         client = OpenWrt(config)
                         previous = config
                     self.snapshot = sample(client, self.history)
+                    if self.snapshot["status"] != "reported":
+                        client.session = ""
                     if self.device_history is not None:
                         try:
                             url, period, readings = device_readings(client)
                             identity = hashlib.sha256(f"{url}/{period}".encode()).hexdigest()
                             self.device_history.record(datetime.now().astimezone(), readings, identity)
                             self.device_status = "reported" if readings else "no_devices"
-                        except (OSError, ValueError, RecursionError, sqlite3.Error):
+                        except (OSError, ValueError, TypeError, AttributeError, RecursionError, sqlite3.Error):
                             self.device_status = "unavailable"
             except (OSError, ValueError, TypeError, RecursionError):
                 client = previous = None
                 self.snapshot = {"status": "invalid_configuration"}
                 self.device_status = "invalid_configuration"
-            stop.wait(60)
+            self.refresh.wait(60)

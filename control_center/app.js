@@ -517,7 +517,7 @@ async function loadBandwidth(section, {summary=false}={}) {
   function render(report, live, snapshot){
     output.replaceChildren();
     const sourceLabel=report.native_wan?"OpenWrt WAN · gemeten door Control Center":
-      report.native_app?"Live apps · gemeten via Supervisor":
+      report.native_app?(report.collector?.status==="docker"?"Live apps · gemeten via Docker":"Live apps · gemeten via Supervisor"):
       report.native_peer?"Live IP-adressen · gemeten op de server":
       report.native_device?"Live apparaten · gemeten via OpenWrt":
       live?"Live HA Bandwidth":"Geïmporteerde historie";
@@ -529,40 +529,15 @@ async function loadBandwidth(section, {summary=false}={}) {
       const updated=new Date(report.status.updated);
       if(Number.isFinite(updated.valueOf()))state.textContent+=" · laatste meting "+updated.toLocaleString("nl-NL");
     }
-    if(report.native_peer&&report.collector_active===false)
-      output.append(element("p","De IP-collector meldt zich niet. Installeer en start Control Center Traffic Worker in de Home Assistant-appwinkel."));
-    if(report.native_device&&report.collector_active===false)
-      output.append(element("p","OpenWrt meldt geen apparaattellers. Controleer of Bandwidth Monitor (nlbwmon) draait en het ingestelde account deze gegevens mag lezen."));
-    if(report.native_app&&report.collector){
-      const collector=report.collector;
-      const messages={
-        docker:`${collector.sampled} van ${collector.running??0} draaiende apps leveren Docker-netwerktellers op. `+
-          `${collector.shared??0} zonder eigen netwerk · ${collector.unavailable??0} zonder leesbare statistieken.`,
-        starting:"Apps ophalen bij Home Assistant Supervisor…",
-        inventory_unavailable:"Control Center kan de applijst van Home Assistant Supervisor niet ophalen.",
-        storage_error:"Control Center kan de appmetingen niet opslaan.",
-        checked:collector.running===0?"Supervisor meldt geen draaiende apps.":
-          `${collector.sampled} van ${collector.running} draaiende apps leveren netwerktellers op. `+
-          `${collector.stats_unavailable} zonder leesbare statistieken · ${collector.zero_counters} met alleen nultellers.`
-      };
-      if(messages[collector.status])output.append(element("p",messages[collector.status]));
-      if(collector.worker==="worker_missing")
-        output.append(element("p","Installeer of werk Control Center Traffic Worker bij via de appwinkel en start de worker voor directe appmetingen."));
-      if(collector.worker==="docker_unavailable")
-        output.append(element("p","De Traffic Worker kan Docker niet lezen. Schakel Beschermingsmodus alleen voor deze worker uit en herstart hem. Hierdoor krijgt de worker toegang tot de Docker API van de host."));
-      if(collector.status==="docker"&&collector.sampled>0&&!report.buckets.length)
-        output.append(element("p","Voor een nieuw verkeerstotaal zijn twee Docker-metingen nodig. Kies een andere datum als je oudere metingen zoekt."));
-    }
-    if(report.native_app){
-      output.append(element("p","Appmetingen tellen download en upload per containernetwerk, inclusief lokaal verkeer. Via Geïmporteerde historie vind je eerder overgezette metingen."));
-    }
     if(report.native_wan)output.append(reportButton("Geïmporteerde historie bekijken",()=>{
       kind="host";source="";origin.value="import";loadReport();
     }));
     const available=report.buckets.length||report.rows.length||report.destinations.length||report.router_buckets?.length||report.modem_buckets?.length;
     if(!available){
       state.textContent=report.native_wan?"Geen OpenWrt-verkeer opgeslagen voor deze datum. Er zijn twee geldige metingen nodig.":
-        report.native_app||report.native_device||report.native_peer?"Nog geen live metingen voor deze periode." :
+        report.native_peer&&report.collector_active===false?"IP-meting niet beschikbaar.":
+        report.native_device&&report.collector_active===false?"OpenWrt-apparaatmeting niet beschikbaar.":
+        report.native_app||report.native_device||report.native_peer?"Geen metingen voor deze periode." :
         breakdowns.has(kind)&&!live?"Geen geïmporteerde metingen voor deze weergave en periode. Live detailverkeer vereist HA Bandwidth.":
         "Geen verkeersmetingen voor deze selectie.";
       const last=report.last?.slice(0,10);
@@ -2352,16 +2327,22 @@ async function loadNetwork(section){
     card.append(indicator);
     const timestamp=Date.parse(value?.checked_at);
     if(Number.isFinite(timestamp))card.append(element("p","Gemeten op "+new Date(timestamp).toLocaleString()));
+    if(label==="OpenWrt-router"&&value?.status!=="reported"){
+      if(value?.reason)card.append(element("p",{
+        access_denied:"OpenWrt weigert toegang.",
+        timeout:"OpenWrt reageert niet.",
+        invalid_response:"WAN-tellers konden niet worden gelezen."
+      }[value.reason]||""));
+      card.append(networkLink("OpenWrt-instellingen","network-settings"));
+    }
     if(label==="OpenWrt-router"&&value?.status==="reported"){
       card.append(element("p","Cumulatieve WAN-tellers"),element("p","Download "+trafficBytes(value.rx)+" · Upload "+trafficBytes(value.tx)));
     }
     if(label==="Modem"&&Object.keys(value?.sensor_errors||{}).length){
-      const diagnostics=element("ul");
-      for(const [key,direction] of [["rx","Download"],["tx","Upload"]]){
-        const error=value.sensor_errors[key];
-        if(error)diagnostics.append(element("li",direction+" · "+error));
-      }
-      card.append(diagnostics,networkLink("Modeminstellingen openen","network-settings"));
+      const errors=value.sensor_errors;
+      card.append(element("p",errors.rx&&errors.tx?"Beide tellers zijn niet beschikbaar.":
+        errors.rx?"Downloadteller niet beschikbaar.":"Uploadteller niet beschikbaar."),
+        networkLink("Modeminstellingen openen","network-settings"));
     }
     if(label==="Modem"&&value?.interfaces?.length){
       card.append(element("p","Cumulatieve tellers per interface"));
