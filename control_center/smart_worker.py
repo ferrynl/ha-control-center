@@ -5,9 +5,9 @@ import os
 from pathlib import Path
 import stat
 import subprocess
-import tempfile
 import time
 
+from .evidence_io import publish
 from .smart_diagnostics import DEVICE, METRICS, diagnostic, normalize_device
 
 SMARTCTL = Path("/usr/sbin/smartctl")
@@ -88,23 +88,17 @@ def parse_result(name, result):
 def write_report(destination):
     directory = destination.parent
     directory.mkdir(mode=0o755, exist_ok=True)
-    metadata = directory.lstat()
-    if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_mode & 0o022:
-        raise PermissionError("SMART output directory must be owned by the worker and protected from writes by others.")
-
-    report, devices = collect()
-    payload = {"schema": 1, "sampled_at": time.time(), "diagnostics": report, "devices": devices}
-    temporary = None
+    descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False) as stream:
-            temporary = Path(stream.name)
-            json.dump(payload, stream, allow_nan=False)
-            stream.flush()
-            os.fchmod(stream.fileno(), 0o644)
-        temporary.replace(destination)
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_mode & 0o022:
+            raise PermissionError("SMART output directory must be owned by the worker and protected from writes by others.")
+
+        report, devices = collect()
+        payload = {"schema": 1, "sampled_at": time.time(), "diagnostics": report, "devices": devices}
+        publish(Path(f"/proc/self/fd/{descriptor}") / destination.name, payload)
     finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+        os.close(descriptor)
 
 
 def main():

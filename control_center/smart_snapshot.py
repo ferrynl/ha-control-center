@@ -3,18 +3,26 @@ import json
 from pathlib import Path
 import time
 
+from .evidence_io import read_evidence
 from .smart_diagnostics import DEVICE, METRICS, diagnostic, metric
 
 MAX_AGE = 900
 MAX_BYTES = 65536
+HAOS_SMART_DIRECTORY = Path("/share/control-center-smart")
+SMART_FILENAME = "smart.json"
 
 
-def read_snapshot(path, now=None):
-    if path is None:
+def read_snapshot(path, now=None, *, managed_directory=None):
+    if path is None and managed_directory is None:
         return {**diagnostic(False), "sampled_at": None, "devices": []}
     try:
-        with Path(path).open("rb") as stream:
-            raw = stream.read(MAX_BYTES + 1)
+        if path is None:
+            raw = read_evidence(None, SMART_FILENAME, MAX_BYTES, directory_path=managed_directory, owner=0)
+            if raw is None:
+                return {**diagnostic(False), "sampled_at": None, "devices": []}
+        else:
+            with Path(path).open("rb") as stream:
+                raw = stream.read(MAX_BYTES + 1)
         if len(raw) > MAX_BYTES:
             raise ValueError("Oversized SMART snapshot")
         payload = json.loads(raw)

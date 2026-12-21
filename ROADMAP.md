@@ -15,7 +15,7 @@
 | [#23](https://github.com/ferrynl/ha-control-center/issues/23) | Add direct network ping measurements and verify retained health history on physical HAOS. |
 | [#24](https://github.com/ferrynl/ha-control-center/issues/24) | Add sanitized router and app log history and cross-source incident correlation. |
 | [#1](https://github.com/ferrynl/ha-control-center/issues/1) | Verify per-app storage, Docker layers and backup accounting against an actual HAOS installation. |
-| [#2](https://github.com/ferrynl/ha-control-center/issues/2) | Verify SMART device discovery and permissions against physical disks. |
+| [#2](https://github.com/ferrynl/ha-control-center/issues/2) | Ship the optional SMART companion, then verify device discovery and measurements against physical disks. |
 | [#3](https://github.com/ferrynl/ha-control-center/issues/3) | Check database-only growth and history retention on physical HAOS. |
 | [#104](https://github.com/ferrynl/ha-control-center/issues/104) | Review the individual Semgrep findings against the scanned revision. Report import and the advisory workflow are shipped. |
 | [#82](https://github.com/ferrynl/ha-control-center/issues/82) | Define scope and acceptance criteria for the proposed operator workflows below. |
