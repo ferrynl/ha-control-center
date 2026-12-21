@@ -1,0 +1,133 @@
+"""Publish bounded app network counters from the local Docker API."""
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import http.client
+import json
+from pathlib import Path
+import re
+import time
+
+from .docker_worker import DockerConnection, app_slug
+from .evidence_io import publish_owned, read_evidence
+from .storage import size
+
+DIRECTORY = Path("/share/control-center-app-traffic")
+SNAPSHOT = "counters.json"
+LIMIT = 262144
+CONTAINERS = "/containers/json"
+CONTAINER_ID = re.compile(r"[0-9a-f]{64}")
+DOCKER_ERRORS = (OSError, ValueError, http.client.HTTPException, RecursionError)
+
+
+def docker_get(path):
+    if path != CONTAINERS and not re.fullmatch(
+        r"/containers/[0-9a-f]{64}/(?:json|stats\?stream=false&one-shot=true)", path
+    ):
+        raise ValueError("Unsupported Docker traffic endpoint")
+    connection = DockerConnection()
+    try:
+        connection.request("GET", path)
+        response = connection.getresponse()
+        if response.status != 200:
+            raise OSError("Docker traffic request failed")
+        raw = response.read(2_097_153)
+        if len(raw) > 2_097_152:
+            raise ValueError("Docker traffic response exceeds limit")
+        return json.loads(raw)
+    finally:
+        connection.close()
+
+
+def read_container(container_id, slug, request):
+    try:
+        path = f"/containers/{container_id}"
+        metadata = request(path + "/json")
+        if not isinstance(metadata, dict):
+            return "unavailable", None
+        state = metadata.get("State")
+        if not isinstance(state, dict) or state.get("Running") is not True:
+            return "unavailable", None
+        started = state.get("StartedAt")
+        if not isinstance(started, str) or not started or len(started) > 64:
+            return "unavailable", None
+        config = metadata.get("Config")
+        labels = config.get("Labels") if isinstance(config, dict) else None
+        label = labels.get("io.hass.name") if isinstance(labels, dict) else None
+        stats = request(path + "/stats?stream=false&one-shot=true")
+        networks = stats.get("networks") if isinstance(stats, dict) else None
+        if not isinstance(networks, dict) or not networks:
+            return "unavailable", None
+        rx = tx = 0
+        for counters in networks.values():
+            if not isinstance(counters, dict):
+                return "unavailable", None
+            received, sent = size(counters.get("rx_bytes")), size(counters.get("tx_bytes"))
+            if received is None or sent is None:
+                return "unavailable", None
+            rx += received
+            tx += sent
+        if size(rx) is None or size(tx) is None:
+            return "unavailable", None
+        generation = hashlib.sha256(
+            json.dumps([container_id, started, sorted(networks)]).encode()
+        ).hexdigest()
+        return "sampled", [slug, label[:120] if isinstance(label, str) and label.strip() else slug,
+                           rx, tx, generation]
+    except DOCKER_ERRORS:
+        return "unavailable", None
+
+
+def collect(pool, request=docker_get):
+    try:
+        containers = request(CONTAINERS)
+        if not isinstance(containers, list):
+            raise ValueError("Invalid Docker container list")
+    except DOCKER_ERRORS:
+        return {"status": "docker_unavailable", "checked_at": time.time()}
+
+    running, shared, jobs = set(), 0, []
+    for container in containers[:4096]:
+        if not isinstance(container, dict) or container.get("State") != "running":
+            continue
+        slug = app_slug(container.get("Names"))
+        identifier = container.get("Id")
+        if not slug or slug in running or not isinstance(identifier, str) or not CONTAINER_ID.fullmatch(identifier):
+            continue
+        running.add(slug)
+        host = container.get("HostConfig")
+        mode = host.get("NetworkMode") if isinstance(host, dict) else None
+        if isinstance(mode, str) and (mode in ("host", "none") or mode.startswith("container:")):
+            shared += 1
+        else:
+            jobs.append(pool.submit(read_container, identifier, slug, request))
+        if len(running) >= 256:
+            break
+
+    results = [job.result() for job in jobs]
+    rows = [row for _, row in results if row is not None]
+    return {"status": "checked", "checked_at": time.time(), "rows": rows,
+            "running": len(running), "shared": shared, "unavailable": len(results) - len(rows)}
+
+
+def run():
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        while True:
+            try:
+                publish_owned(DIRECTORY / SNAPSHOT, collect(pool))
+            except OSError:
+                print("Could not publish Docker app traffic counters.", flush=True)
+            time.sleep(30)
+
+
+def snapshot():
+    try:
+        raw = read_evidence(None, SNAPSHOT, LIMIT, directory_path=DIRECTORY, owner=0)
+        if raw is None or len(raw) > LIMIT:
+            return None
+        data = json.loads(raw)
+        stamp = data.get("checked_at") if isinstance(data, dict) else None
+        if type(stamp) not in (int, float) or not 0 <= time.time() - stamp <= 150:
+            return None
+        return data
+    except (OSError, ValueError, RecursionError):
+        return None

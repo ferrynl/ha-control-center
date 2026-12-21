@@ -10,8 +10,10 @@ import sqlite3
 import stat
 from pathlib import Path
 import time
+from threading import Thread
 
 from .bandwidth_report import report
+from .docker_traffic import run as collect_apps
 from .evidence_io import publish_owned, read_evidence
 from .native_traffic import NativeTrafficHistory
 
@@ -148,10 +150,13 @@ def main():
         configured = data.get("interface", "auto")
     if not isinstance(configured, str):
         raise SystemExit("Invalid configured interface")
-    try:
-        collect(select_interface(configured))
-    except (OSError, ValueError) as error:
-        raise SystemExit(f"Cannot start IP measurement: {error}") from None
+    Thread(target=collect_apps, daemon=True).start()
+    while True:
+        try:
+            collect(select_interface(configured))
+        except (OSError, ValueError) as error:
+            print(f"Cannot start IP measurement: {error}", flush=True)
+            time.sleep(30)
 
 
 if __name__ == "__main__":

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## [1.0.5](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.5)
+
+- Measure live app traffic directly from Docker through the Traffic Worker, keep existing hourly app history, and link to imported measurements when a period is empty. [#4](https://github.com/ferrynl/ha-control-center/issues/4)
+- Retry app traffic collection through the regular Supervisor statistics endpoint when a one-shot sample is unusable, and show collection status in the Apps tab. [#4](https://github.com/ferrynl/ha-control-center/issues/4)
+
 ## [1.0.4](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.4)
 
 - Record live app traffic from Supervisor, server IP traffic from the optional Traffic Worker and device traffic from OpenWrt Bandwidth Monitor. Keep imported traffic available by explicit source selection. [#4](https://github.com/ferrynl/ha-control-center/issues/4)
