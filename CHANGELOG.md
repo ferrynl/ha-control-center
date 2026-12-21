@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Distinguish OpenWrt login and WAN read-access failures, and mark saved WAN data when the router is unavailable. [#4](https://github.com/ferrynl/ha-control-center/issues/4)
 
 ## [1.0.6](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.6)
 

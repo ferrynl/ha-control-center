@@ -27,8 +27,9 @@ def sample(client, history=None):
                 # A history write failure does not invalidate the current counters.
                 pass
         return {"status":"reported","rx":rx,"tx":tx,"checked_at":now.isoformat(),"scope":"Cumulative WAN device counters, not daily totals"}
-    except AccessDenied:
-        reason = "access_denied"
+    except AccessDenied as error:
+        return {"status": "unavailable", "rx": None, "tx": None,
+                "reason": "access_denied", "access_stage": error.stage}
     except (OSError, Unreachable):
         reason = "timeout"
     except (ValueError, TypeError, AttributeError, RecursionError):

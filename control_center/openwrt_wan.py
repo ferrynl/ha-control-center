@@ -15,7 +15,14 @@ MAC = re.compile(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}")
 
 
 class AccessDenied(ValueError):
-    pass
+    def __init__(self, target, method):
+        super().__init__("OpenWrt denied the request")
+        self.stage = (
+            "login" if (target, method) == ("session", "login")
+            else "wan_interface" if target.startswith("network.interface.")
+            else "wan_device" if target == "network.device"
+            else "request"
+        )
 
 
 class Unreachable(ValueError):
@@ -53,6 +60,8 @@ class OpenWrt:
             with self.opener.open(request, timeout=4) as response:
                 data = json.loads(response.read(65537))
         except HTTPError as error:
+            if error.code in (401, 403):
+                raise AccessDenied(obj, method) from None
             if error.code == 404:
                 raise ValueError("OpenWrt /ubus ontbreekt. Controleer uhttpd-mod-ubus op de router.") from None
             if 300 <= error.code < 400:
@@ -68,7 +77,7 @@ class OpenWrt:
         result = data.get("result")
         if ((isinstance(error, dict) and error.get("code") in (-32002, -32006))
                 or (isinstance(result, list) and result and result[0] == 6)):
-            raise AccessDenied("OpenWrt weigert toegang. Controleer de inloggegevens en leesrechten voor ubus.")
+            raise AccessDenied(obj, method)
         if not isinstance(result, list) or len(result) < 2 or result[0] != 0 or not isinstance(result[1], dict):
             code = result[0] if isinstance(result, list) and result and isinstance(result[0], int) else "onbekend"
             raise ValueError(f"OpenWrt kan {obj}.{method} niet uitlezen (ubus {code}). Controleer de WAN-interface.")

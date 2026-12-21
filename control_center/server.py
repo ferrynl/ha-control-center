@@ -485,6 +485,7 @@ class Handler(BaseHTTPRequestHandler):
                         result = self.app_traffic.report(day, period, source, page)
                 elif view == "wan":
                     result = self.wan_history.report(day, period)
+                    result["collector_active"] = self.router.snapshot["status"] == "reported"
                 else:
                     result = bandwidth_report(database, day, period, view, source, page)
                     if view == "compare":

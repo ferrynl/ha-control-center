@@ -34,3 +34,28 @@ class Tests(unittest.TestCase):
             def reading(self):raise ValueError("secret")
         self.assertIsNone(sample(Client())["rx"])
         self.assertNotIn("secret",str(sample(Client())))
+
+    def test_router_distinguishes_login_from_read_permissions(self):
+        from unittest.mock import patch
+        from io import BytesIO
+        import json
+        from control_center.openwrt_wan import OpenWrt
+
+        def response(data):
+            return BytesIO(json.dumps(data).encode())
+
+        replies = [
+            ("login", [{"result": [6]}]),
+            ("wan_interface", [{"result": [0, {"ubus_rpc_session": "a" * 32}]}, {"result": [6]}]),
+            ("wan_device", [{"result": [0, {"ubus_rpc_session": "a" * 32}]},
+                            {"result": [0, {"up": True, "l3_device": "eth0"}]}, {"result": [6]}]),
+        ]
+        for stage, payloads in replies:
+            with self.subTest(stage=stage):
+                client = OpenWrt({"openwrt_url": "http://192.168.1.1",
+                                  "openwrt_username": "router", "openwrt_password": "example"})
+                with patch.object(client.opener, "open", side_effect=[response(data) for data in payloads * 2]):
+                    report = sample(client)
+                self.assertEqual(report["reason"], "access_denied")
+                self.assertEqual(report["access_stage"], stage)
+                self.assertNotIn("192.168.1.1", str(report))
