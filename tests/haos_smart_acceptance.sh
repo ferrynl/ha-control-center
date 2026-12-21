@@ -5,6 +5,7 @@ image=${1:?pass the HAOS SMART worker image}
 work=$(mktemp -d)
 mkdir "$work/share" "$work/block"
 chmod 0777 "$work/share"
+chmod 0755 "$work/block"
 
 cleanup() {
   if [[ -d "$work/share/control-center-smart" ]]; then
