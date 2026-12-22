@@ -70,6 +70,39 @@ class CutoverTests(unittest.TestCase):
         router = report(self.imported, self.day, "day", "openwrt", overlays=[(wan.path, "openwrt")])
         self.assertEqual(sum(row["rx"] for row in router["buckets"]), 120)
 
+    def test_server_recovers_backup_hour_from_local_ip_history_without_double_counting(self):
+        peer = self.root / "peers.sqlite"
+        host = self.root / "host.sqlite"
+        for path, kind, rows in (
+            (peer, "peer", [
+                ("2026-12-22T00", "peer", "8.8.8.8", "IP", 100, 100),
+                ("2026-12-22T05", "peer", "8.8.8.8", "Backup", 10, 2680000000),
+                ("2026-12-22T05", "peer", "1.1.1.1", "IP", 20, 3),
+                ("2026-12-22T12", "peer", "8.8.8.8", "IP", 600, 50),
+                ("2026-12-22T13", "peer", "8.8.8.8", "IP", 100, 10),
+            ]),
+            (host, "host", [
+                ("2026-12-22T12", "host", "eth0", "Server", 30, 2),
+                ("2026-12-22T13", "host", "eth0", "Server", 120, 20),
+            ]),
+        ):
+            with closing(sqlite3.connect(path)) as db, db:
+                NativeTrafficHistory(path, kind).prepare(db)
+                db.executemany("INSERT INTO bandwidth_traffic VALUES (?,?,?,?,?,?)", rows)
+        overlays = [(host, "host"), (peer, "peer_host"), (peer, "peer")]
+        originals = [p.read_bytes() for p in (self.imported, host, peer)]
+        for period in ("day", "week", "month", "year"):
+            result = report(self.imported, self.day, period, "host", overlays=overlays)
+            self.assertEqual(result["status"], "reported")
+            self.assertEqual(result["estimated_host_hours"], 2)
+            self.assertEqual(sum(r["rx"] for r in result["buckets"]), 752)
+            self.assertEqual(sum(r["tx"] for r in result["buckets"]), 2680000074)
+            compare = report(self.imported, self.day, period, "compare", overlays=overlays)
+            self.assertEqual(compare["buckets"], result["buckets"])
+        self.assertEqual([p.read_bytes() for p in (self.imported, host, peer)], originals)
+        filtered = report(self.imported, self.day, "day", "host", "observed-ip", overlays=overlays)
+        self.assertEqual(sum(r["rx"] for r in filtered["buckets"]), 630)
+
     def test_ipinfo_cache_lookup_on_native_rows_and_safe_token_storage(self):
         lookup = IPInfo(self.root / "ipinfo.sqlite")
         data = {"rows": [{"source": "8.8.8.8"}, {"source": "1.1.1.1"}, {"source": "192.168.1.1"}]}

@@ -76,10 +76,11 @@ def create_combined_view(db, imported, overlays, kind):
     db.execute("CREATE TEMP VIEW legacy_traffic AS " + normalized_traffic(base))
     parts = ["SELECT *, 'imported' AS origin FROM legacy_traffic"]
     earlier_apps = None
+    host_hours = None
     # Fixed alias names and SQL fragments only; actual paths are bound.
     for index, (path, native_kind) in enumerate(overlays):
         previous_app = native_kind == "previous_app"
-        effective_kind = "app" if previous_app else native_kind
+        effective_kind = "app" if previous_app else "host" if native_kind == "peer_host" else native_kind
         if effective_kind != kind and not (kind == "compare" and effective_kind in ("host", "openwrt", "modem")):
             continue
         if not path or not Path(path).is_file():
@@ -96,6 +97,12 @@ def create_combined_view(db, imported, overlays, kind):
                     continue
                 table = f"SELECT hour,kind,source,label,rx,tx FROM {alias}.bandwidth_traffic"
                 db.execute(f"SELECT 1 FROM {alias}.bandwidth_traffic LIMIT 1").fetchone()
+            if native_kind == "peer_host":
+                # Only locally captured IP traffic, never router/WAN or imported peer rows.
+                # This is an observed subset of interface traffic, not a byte-exact host counter.
+                table = f"""SELECT hour,'host' kind,'observed-ip' source,
+                    'Gemeten IP-verkeer (schatting server)' label,SUM(rx) rx,SUM(tx) tx
+                    FROM {alias}.bandwidth_traffic WHERE kind='peer' GROUP BY hour"""
             if effective_kind == "app":
                 table = normalized_traffic(table + " WHERE kind='app'")
             match_source = " AND l.source=n.source" if effective_kind == "app" else ""
@@ -113,7 +120,27 @@ def create_combined_view(db, imported, overlays, kind):
             elif effective_kind == "app" and earlier_apps:
                 selected += """ AND NOT EXISTS (SELECT 1 FROM previous_app_hours p
                     WHERE p.hour=n.hour AND p.kind=n.kind AND p.source=n.source)"""
-            origin = "previous_app" if previous_app else "native"
+            if native_kind == "host":
+                db.execute("CREATE TEMP VIEW direct_host_hours AS " + selected)
+                host_hours = len(parts)
+                parts.append("SELECT *, 'native' AS origin FROM direct_host_hours")
+                continue
+            if native_kind == "peer_host":
+                db.execute("CREATE TEMP VIEW observed_host_hours AS " + selected)
+                if host_hours is not None:
+                    # For the initial (potentially partial) direct hour, prefer the
+                    # observed IP hour only when its combined bytes are greater.
+                    db.execute("""CREATE TEMP VIEW host_cutover AS
+                        SELECT p.hour FROM observed_host_hours p
+                        WHERE p.hour=(SELECT MIN(hour) FROM direct_host_hours)
+                        AND p.rx+p.tx > (SELECT SUM(h.rx+h.tx) FROM direct_host_hours h WHERE h.hour=p.hour)""")
+                    parts[host_hours] += " WHERE hour NOT IN (SELECT hour FROM host_cutover)"
+                    selected = """SELECT p.* FROM observed_host_hours p
+                        WHERE p.hour IN (SELECT hour FROM host_cutover)
+                        OR NOT EXISTS (SELECT 1 FROM direct_host_hours h WHERE h.hour=p.hour)"""
+                else:
+                    selected = "SELECT * FROM observed_host_hours"
+            origin = "previous_app" if previous_app else "observed_ip" if native_kind == "peer_host" else "native"
             parts.append(f"SELECT *, '{origin}' AS origin FROM ({selected})")
         except sqlite3.Error:
             continue
@@ -163,6 +190,12 @@ def report(path, day, period, kind, source="", page=1, *, overlays=None):
                 WHERE kind IN ('host', 'openwrt', 'modem')
             """).fetchone()
             result["first"], result["last"] = metadata
+            if kind in ("host", "compare") and overlays is not None:
+                result["estimated_host_hours"] = db.execute("""
+                    SELECT COUNT(DISTINCT hour) FROM report_traffic
+                    WHERE kind='host' AND origin='observed_ip' AND hour>=? AND hour<?
+                        AND (?='' OR source=?)
+                """, (begin, end, source, source)).fetchone()[0]
             if kind == "compare":
                 result["buckets"], result["router_buckets"], result["modem_buckets"] = [], [], []
                 series = {"host": "buckets", "openwrt": "router_buckets", "modem": "modem_buckets"}
