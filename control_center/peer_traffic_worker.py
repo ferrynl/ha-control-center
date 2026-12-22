@@ -29,6 +29,16 @@ ETH_P_ALL = 3
 INTERFACE = re.compile(r"[a-zA-Z0-9_.-]{1,15}")
 
 
+def host_counters(interface):
+    for line in Path("/proc/net/dev").read_text().splitlines()[2:]:
+        name, _, values = line.partition(":")
+        if name.strip() == interface:
+            counters = values.split()
+            index = socket.if_nametoindex(interface)
+            return [(str(index), "host", interface, interface, int(counters[0]), int(counters[8]))]
+    raise OSError(f"Interface {interface} niet gevonden")
+
+
 def packet_counter(frame, direction):
     """Return a peer and the declared IPv4 or IPv6 packet length."""
     if len(frame) < 14:
@@ -85,6 +95,19 @@ def select_interface(configured):
     if defaults:
         return min(defaults)[1]
     raise ValueError("No default route. Select a host interface in the app configuration.")
+
+
+def trusted_history(directory, filename):
+    try:
+        if read_evidence(None, STATUS, 4096, directory_path=directory, owner=0) is None:
+            return None
+        path = directory / filename
+        metadata = path.lstat()
+        if stat.S_ISREG(metadata.st_mode) and metadata.st_uid == 0 and not metadata.st_mode & 0o022:
+            return path
+    except OSError:
+        pass
+    return None
 
 
 def report_peers_from(directory, day, period, source, page):
@@ -154,6 +177,7 @@ def collect(interface, directory=SHARE):
         if directory == EMBEDDED_SHARE:
             seed_peer_history(path)
     history = NativeTrafficHistory(path, "peer")
+    host = NativeTrafficHistory(directory / "host.sqlite3", "host")
     totals = {}
     next_write = time.monotonic()
     with socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(ETH_P_ALL)) as listener:
@@ -162,6 +186,13 @@ def collect(interface, directory=SHARE):
         while True:
             if time.monotonic() >= next_write:
                 try:
+                    try:
+                        host_rows = host_counters(interface)
+                        host.record(datetime.now().astimezone(),
+                                    [(source, label, rx, tx) for _, _, source, label, rx, tx in host_rows],
+                                    generation=host_rows[0][0])
+                    except (OSError, sqlite3.Error, ValueError):
+                        print("Could not write live host interface counters.", flush=True)
                     history.record_deltas(totals)
                     totals.clear()
                     publish_owned(directory / STATUS, {"checked_at": time.time()})
@@ -219,3 +250,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

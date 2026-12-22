@@ -425,6 +425,10 @@ async function loadBandwidth(section, {summary=false}={}) {
     const option=element("option",text);
     option.value=value;origin.append(option);
   }
+  const unverifiedOption=element("option","Oude appmeting (onbevestigd)");
+  unverifiedOption.value="unverified";
+  unverifiedOption.hidden=true;
+  origin.append(unverifiedOption);
   const liveButton=element("button","Live");
   liveButton.type="button";
   liveButton.addEventListener("click",()=>{
@@ -455,7 +459,10 @@ async function loadBandwidth(section, {summary=false}={}) {
     }
   }
   options(periods,trafficPeriods,key=>{period=key;loadReport();},period);
-  options(tabs,trafficViews,key=>{kind=key;source="";loadReport(1,false,breakdowns.has(key));},kind);
+  options(tabs,trafficViews,key=>{kind=key;source="";
+    unverifiedOption.hidden=kind!=="app";
+    if(kind!=="app"&&origin.value==="unverified")origin.value="auto";
+    loadReport(1,false,breakdowns.has(key));},kind);
   date.addEventListener("change",()=>loadReport());
   todayButton.addEventListener("click",()=>{date.value=trafficDate();loadReport();});
   origin.addEventListener("change",()=>{
@@ -490,25 +497,51 @@ async function loadBandwidth(section, {summary=false}={}) {
   function ipCell(row,live){
     const summary=ipSummary(row.ipinfo);
     if(summary)return summary;
-    if(!live||typeof row.lookup_ip!=="string"||! /^[0-9a-f:.]{2,45}$/i.test(row.lookup_ip))return "—";
+    if(typeof row.lookup_ip!=="string"||! /^[0-9a-f:.]{2,45}$/i.test(row.lookup_ip))return "—";
     const cell=element("span");
+    const result=element("span");
     const button=reportButton("IP-info opvragen",async()=>{
       button.disabled=true;
+      result.textContent=" Netwerk opzoeken…";
       try{
-        const path=await livePath;
-        if(!path)throw Error();
-        const response=await fetch(path+"/api/ipinfo?"+new URLSearchParams({ip:row.lookup_ip}),
+        const path=live?await livePath:null;
+        const endpoint=(path?path+"/api/ipinfo":"api/ipinfo")+"?"+new URLSearchParams({ip:row.lookup_ip});
+        const response=await fetch(endpoint,
           {cache:"no-store",credentials:"same-origin",redirect:"error",signal:AbortSignal.timeout(6000)});
-        if(!response.ok)throw Error();
-        row.ipinfo=await response.json();
-        cell.replaceChildren(ipSummary(row.ipinfo)||"Geen IP-info beschikbaar");
-      }catch{
-        cell.replaceChildren("IP-info niet beschikbaar");
+        const info=await response.json();
+        if(!response.ok||info.error)throw Error(info.error||"IPinfo ophalen mislukt.");
+        row.ipinfo=info;
+        if(!ipSummary(info))throw Error("Geen netwerkgegevens gevonden.");
+        cell.replaceChildren(ipSummary(info));
+      }catch(error){
+        result.textContent=" "+(error.message||"IP-info niet beschikbaar");
+        button.disabled=false;
       }
     });
     button.setAttribute("aria-label","IP-info opvragen voor "+row.lookup_ip);
-    cell.append(button);
+    cell.append(button,result);
     return cell;
+  }
+  function ipSettings(){
+    const settings=element("details");
+    settings.append(element("summary","IP-info instellingen"));
+    const token=element("input");
+    token.type="password";token.autocomplete="off";token.maxLength=256;
+    token.setAttribute("aria-label","IPinfo-token");
+    const message=element("span");
+    const save=reportButton("Token opslaan",async()=>{
+      save.disabled=true;
+      try{
+        const response=await fetch("api/ipinfo/settings",{method:"POST",
+          headers:{"Content-Type":"application/json","X-CC-IPInfo":"save"},
+          body:JSON.stringify({token:token.value}),credentials:"same-origin",redirect:"error"});
+        if(!response.ok)throw Error();
+        token.value="";message.textContent="Token opgeslagen.";
+      }catch{message.textContent="Token kon niet worden opgeslagen.";}
+      finally{save.disabled=false;}
+    });
+    settings.append(token,save,message);
+    return settings;
   }
   function drillDown(row){
     source=row.source;
@@ -516,13 +549,17 @@ async function loadBandwidth(section, {summary=false}={}) {
   }
   function render(report, live, snapshot){
     output.replaceChildren();
-    const sourceLabel=report.native_wan?"OpenWrt WAN · gemeten door Control Center":
-      report.native_app?(report.collector?.status==="docker"?"Live apps · gemeten via Docker":"Live apps · gemeten via Supervisor"):
+    const sourceLabel=report.unverified?"Oude appmeting · niet geverifieerd":report.combined?
+      ({host:"Server",app:"Apps",peer:"IP-adressen",device:"Apparaten",compare:"Meetpunten vergelijken",wan:"OpenWrt WAN"}[kind]+" · historie en nieuwe metingen"):
+      report.native_wan?"OpenWrt WAN · gemeten door Control Center":
+      report.native_app?(report.collector?.status==="docker"?"Live apps · gemeten via Docker":"Apps · Docker-meting niet beschikbaar"):
       report.native_peer?"Live IP-adressen · gemeten op de server":
       report.native_device?"Live apparaten · gemeten via OpenWrt":
       live?"Live HA Bandwidth":"Geïmporteerde historie";
     state.textContent=sourceLabel+" · "+report.start+
       (report.end===report.start?"":" t/m "+report.end)+(report.first?" · historie vanaf "+report.first.slice(0,10):"");
+    if(kind==="app"&&report.collector&&report.collector.status!=="docker")
+      state.textContent+=" · Docker-meting niet beschikbaar; opgeslagen historie blijft behouden";
     if(report.native_wan&&report.collector_active===false)
       state.textContent+=" · opgeslagen metingen, router momenteel niet beschikbaar";
     if(live&&typeof report.status?.interface==="string"&&report.status.interface)
@@ -531,8 +568,8 @@ async function loadBandwidth(section, {summary=false}={}) {
       const updated=new Date(report.status.updated);
       if(Number.isFinite(updated.valueOf()))state.textContent+=" · laatste meting "+updated.toLocaleString("nl-NL");
     }
-    if(report.native_wan)output.append(reportButton("Geïmporteerde historie bekijken",()=>{
-      kind="host";source="";origin.value="import";loadReport();
+    if(report.native_wan&&!report.combined)output.append(reportButton("Geïmporteerde historie bekijken",()=>{
+      source="";origin.value="import";loadReport();
     }));
     const available=report.buckets.length||report.rows.length||report.destinations.length||report.router_buckets?.length||report.modem_buckets?.length;
     if(!available){
@@ -635,8 +672,9 @@ async function loadBandwidth(section, {summary=false}={}) {
       });
       plot.append(legend,graph,exportButton);
     }
-    if((!summary&&kind==="host")||(kind==="app"&&source&&!report.native_app)){
+    if((!summary&&kind==="host")||(kind==="app"&&source)){
       const destination=panel(kind==="app"&&!live?"App-bestemmingen":"Grootste bronnen en bestemmingen");
+      if(!live)destination.append(ipSettings());
       if(report.destinations.length){
         destination.append(element("p","Geobserveerd IP-verkeer. Bij download staat het bron-IP, bij upload het doel-IP."+
           (live&&report.destinations_truncated?" HA Bandwidth levert de 100 grootste regels.":"")));
@@ -658,7 +696,9 @@ async function loadBandwidth(section, {summary=false}={}) {
     }
     if(kind!=="compare"&&report.rows.length){
       if(kind==="peer"){
-        panel("Verkeer per IP-adres").append(...trafficTable(["IP-adres","Naam","IP-info","Download","Upload","Totaal"],report.rows,
+        const peers=panel("Verkeer per IP-adres");
+        if(!live)peers.append(ipSettings());
+        peers.append(...trafficTable(["IP-adres","Naam","IP-info","Download","Upload","Totaal"],report.rows,
           row=>[row.source,row.dns_name||row.router_host?.name||row.label,ipSummary(row.ipinfo),row.rx,row.tx,pair(row)],
           "IP-adressen",(row,i)=>i===2?ipCell(row,live):undefined));
       }else if(!source&&(kind==="app"||kind==="device"||report.rows.length>1)){
@@ -668,10 +708,13 @@ async function loadBandwidth(section, {summary=false}={}) {
           (row,i)=>i===0?reportButton(row.label||row.source,()=>drillDown(row)):undefined));
       }
     }
-    if(!summary&&!breakdowns.has(kind)&&origin.value!=="import"&&period==="day"&&date.value===trafficDate())fallback(snapshot);
+    if(!summary&&!breakdowns.has(kind)&&origin.value==="live"&&period==="day"&&date.value===trafficDate())fallback(snapshot);
   }
   let refreshTimer, lastRender, staleWan=false;
   function refreshTraffic(){
+    if(section.contains(document.activeElement)&&document.activeElement?.type==="password"){
+      refreshTimer=window.setTimeout(refreshTraffic,60000);return;
+    }
     if(section.isConnected&&date.value===trafficDate()&&
       (kind==="wan"||(origin.value==="auto"&&(breakdowns.has(kind)||kind==="host"&&!source))))loadReport(1,true);
   }
@@ -709,29 +752,16 @@ async function loadBandwidth(section, {summary=false}={}) {
       lastRender=fingerprint;
       render(report,live,snapshot);
     }
-    const readWan=()=>getJSON("api/bandwidth/report?"+new URLSearchParams({date:date.value,period,kind:"wan"}),
-      AbortSignal.timeout(6000)).catch(()=>null);
-    if(kind==="wan"){
-      const wan=await readWan();
-      if(!section.isConnected||current!==generation)return;
-      if(valid(wan)&&wan.native_wan===true){
-        renderLatest(normalize(wan),false,null);
-        return;
-      }
-      staleWan=Boolean(refresh&&lastRender);
-      state.textContent=staleWan?"OpenWrt-verversing mislukt · laatst geladen metingen":"OpenWrt-historie is niet beschikbaar.";
-      return;
-    }
-    if(breakdowns.has(kind)&&origin.value==="auto"){
-      const native=await getJSON("api/bandwidth/report?"+new URLSearchParams({
-        ...Object.fromEntries(params),mode:"native",
+    if(origin.value==="auto"||origin.value==="unverified"){
+      const combined=await getJSON("api/bandwidth/report?"+new URLSearchParams({
+        ...Object.fromEntries(params),mode:origin.value,page:destinationPage,
       }),AbortSignal.timeout(6000)).catch(()=>null);
       if(!section.isConnected||current!==generation)return;
-      if(valid(native)&&(native.native_app||native.native_peer||native.native_device)){
-        renderLatest(normalize(native),false,null);
+      if(valid(combined)){
+        renderLatest(normalize(combined),false,null);
         return;
       }
-      state.textContent="De live verkeersbron is momenteel niet bereikbaar.";
+      state.textContent="Verkeersbron momenteel niet bereikbaar.";
       return;
     }
     let report=null, live=false;
@@ -746,29 +776,16 @@ async function loadBandwidth(section, {summary=false}={}) {
     if(!section.isConnected||current!==generation)return;
     if(origin.value!=="live"&&(!report||(!report.buckets.length&&!report.rows.length&&!report.destinations.length
         &&!report.router_buckets?.length&&!report.modem_buckets?.length))){
-      if(origin.value==="auto"&&kind==="host"&&!source&&period==="day"&&date.value===trafficDate()){
-        const wan=await readWan();
-        if(!section.isConnected||current!==generation)return;
-        if(valid(wan)&&wan.native_wan===true&&wan.buckets.length){
-          renderLatest(normalize(wan),false,null);
-          return;
-        }
-      }
-      const stored=await getJSON("api/bandwidth/report?"+new URLSearchParams({...Object.fromEntries(params),page:destinationPage})).catch(()=>null);
+      const stored=await getJSON("api/bandwidth/report?"+new URLSearchParams({...Object.fromEntries(params),mode:"import",page:destinationPage})).catch(()=>null);
       if(!section.isConnected||current!==generation)return;
-      if(origin.value==="auto"&&kind==="host"&&!source&&!(period==="day"&&date.value===trafficDate())&&!stored?.buckets?.length){
-        const wan=await getJSON("api/bandwidth/report?"+new URLSearchParams({date:date.value,period,kind:"wan"})).catch(()=>null);
-        if(!section.isConnected||current!==generation)return;
-        if(valid(wan)&&wan.native_wan===true&&wan.buckets.length){renderLatest(normalize(wan),false,null);return;}
-      }
       if(valid(stored)&&stored.status==="reported"){
-        if(preferHistory&&!stored.buckets.length&&!stored.rows?.length&&!stored.destinations?.length&&
+        if(origin.value==="import"&&preferHistory&&!stored.buckets.length&&!stored.rows?.length&&!stored.destinations?.length&&
             /^\d{4}-\d{2}-\d{2}T\d{2}$/.test(stored.last||"")&&stored.last.slice(0,10)!==date.value){
           date.value=stored.last.slice(0,10);
           loadReport();
           return;
         }
-        if(current===1&&!(origin.value==="auto"&&kind==="host"&&date.value===trafficDate())&&!stored.buckets.length&&/^\d{4}-\d{2}-\d{2}T\d{2}$/.test(stored.last||"")&&stored.last.slice(0,10)!==date.value){
+        if(origin.value==="import"&&current===1&&!stored.buckets.length&&/^\d{4}-\d{2}-\d{2}T\d{2}$/.test(stored.last||"")&&stored.last.slice(0,10)!==date.value){
           date.value=stored.last.slice(0,10);loadReport();return;
         }
         report=normalize(stored);live=false;
@@ -2392,7 +2409,7 @@ async function loadNetwork(section){
         const buckets=native||series;
         const total=direction=>buckets.every(row=>Number.isFinite(row[direction]))?
           buckets.reduce((sum,row)=>sum+row[direction],0):null;
-        if(!sensor&&series?.length)rows.push({label,rx:series.reduce((sum,row)=>sum+row.rx,0),tx:series.reduce((sum,row)=>sum+row.tx,0),origin:"Geïmporteerde historie"});
+        if(!sensor&&series?.length)rows.push({label,rx:series.reduce((sum,row)=>sum+row.rx,0),tx:series.reduce((sum,row)=>sum+row.tx,0),origin:imported?.combined?"Historie en nieuwe metingen":"Geïmporteerde historie"});
         if(native)rows.push({label:"OpenWrt · Control Center",rx:total("rx"),tx:total("tx"),origin:"Direct gemeten verkeer"});
       }
     }

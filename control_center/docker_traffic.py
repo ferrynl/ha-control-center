@@ -14,8 +14,9 @@ from .storage import size
 DIRECTORY = Path("/share/control-center-app-traffic")
 EMBEDDED_DIRECTORY = Path("/data/control-center-live/apps")
 SNAPSHOT = "counters.json"
-LIMIT = 262144
+LIMIT = 1048576
 CONTAINERS = "/containers/json"
+SOURCE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}")
 CONTAINER_ID = re.compile(r"[0-9a-f]{64}")
 DOCKER_ERRORS = (OSError, ValueError, http.client.HTTPException, RecursionError)
 
@@ -59,21 +60,25 @@ def read_container(container_id, slug, request):
         if not isinstance(networks, dict) or not networks:
             return "unavailable", None
         rx = tx = 0
-        for counters in networks.values():
-            if not isinstance(counters, dict):
+        interface_rows = []
+        for interface, counters in networks.items():
+            if not isinstance(interface, str) or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", interface) or not isinstance(counters, dict):
                 return "unavailable", None
             received, sent = size(counters.get("rx_bytes")), size(counters.get("tx_bytes"))
             if received is None or sent is None:
                 return "unavailable", None
             rx += received
             tx += sent
+            identity = hashlib.sha256(json.dumps([container_id, started, interface]).encode()).hexdigest()
+            interface_rows.append([slug, label[:120] if isinstance(label, str) and label.strip() else slug,
+                                   received, sent, identity, interface])
         if size(rx) is None or size(tx) is None:
             return "unavailable", None
         generation = hashlib.sha256(
             json.dumps([container_id, started, sorted(networks)]).encode()
         ).hexdigest()
-        return "sampled", [slug, label[:120] if isinstance(label, str) and label.strip() else slug,
-                           rx, tx, generation]
+        return "sampled", ([slug, label[:120] if isinstance(label, str) and label.strip() else slug,
+                           rx, tx, generation], interface_rows)
     except DOCKER_ERRORS:
         return "unavailable", None
 
@@ -90,7 +95,11 @@ def collect(pool, request=docker_get):
     for container in containers[:4096]:
         if not isinstance(container, dict) or container.get("State") != "running":
             continue
-        slug = app_slug(container.get("Names"))
+        names = container.get("Names")
+        slug = app_slug(names)
+        if not slug and isinstance(names, list) and names and isinstance(names[0], str):
+            name = names[0].lstrip("/")
+            slug = name if SOURCE.fullmatch(name) else None
         identifier = container.get("Id")
         if not slug or slug in running or not isinstance(identifier, str) or not CONTAINER_ID.fullmatch(identifier):
             continue
@@ -105,8 +114,9 @@ def collect(pool, request=docker_get):
             break
 
     results = [job.result() for job in jobs]
-    rows = [row for _, row in results if row is not None]
-    return {"status": "checked", "checked_at": time.time(), "rows": rows,
+    rows = [row[0] for _, row in results if row is not None]
+    interfaces = [interface for _, row in results if row is not None for interface in row[1]]
+    return {"status": "checked", "checked_at": time.time(), "rows": rows, "interfaces": interfaces,
             "running": len(running), "shared": shared, "unavailable": len(results) - len(rows)}
 
 
@@ -134,4 +144,11 @@ def read_snapshot(directory):
         return None
 
 def snapshot():
-    return read_snapshot(EMBEDDED_DIRECTORY) or read_snapshot(DIRECTORY)
+    embedded = read_snapshot(EMBEDDED_DIRECTORY)
+    if embedded and embedded.get("status") == "checked":
+        return embedded
+    companion = read_snapshot(DIRECTORY)
+    if companion and companion.get("status") == "checked":
+        return companion
+    return embedded or companion
+

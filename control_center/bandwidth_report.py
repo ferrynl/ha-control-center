@@ -30,7 +30,7 @@ def address_scope(address):
         ip = ipaddress.ip_address(address)
     except ValueError:
         return "Onbekend"
-    return "Publiek IP" if ip.is_global and not ip.is_multicast else "Lokaal / speciaal IP"
+    return "Publiek IP" if ip.is_global and not ip.is_multicast and not ip.is_reserved else "Lokaal / speciaal IP"
 
 
 def add_ipinfo(db, rows, address_key):
@@ -56,32 +56,88 @@ def add_ipinfo(db, rows, address_key):
             row["ipinfo"] = info
 
 
-def report(path, day, period, kind, source="", page=1):
+def create_combined_view(db, imported, overlays, kind):
+    """Read both stores without editing either. The import wins overlapping buckets.
+
+    An old daily rollup covers the entire day; native hourly rows for that day
+    cannot be added safely. An hourly import wins only the same kind/hour.
+    """
+    base = "SELECT hour,kind,source,label,rx,tx FROM main.bandwidth_traffic"
+    if not imported:
+        base = "SELECT '' hour,'' kind,'' source,'' label,0 rx,0 tx WHERE 0"
+    db.execute("CREATE TEMP VIEW legacy_traffic AS " + base)
+    parts = ["""SELECT hour,kind,CASE WHEN kind='app' AND source GLOB 'addon_*' THEN substr(source,7)
+        WHEN kind='app' AND source GLOB 'app_*' THEN substr(source,5) ELSE source END AS source,
+        label,rx,tx FROM legacy_traffic"""]
+    # Fixed alias names and SQL fragments only; actual paths are bound.
+    for index, (path, native_kind) in enumerate(overlays):
+        if native_kind != kind and not (kind == "compare" and native_kind in ("host", "openwrt", "modem")):
+            continue
+        if not path or not Path(path).is_file():
+            continue
+        alias = "native_" + str(index)
+        try:
+            db.execute("ATTACH DATABASE ? AS " + alias,
+                       (Path(path).absolute().as_uri() + "?mode=ro",))
+            if native_kind == "openwrt":
+                table = f"SELECT hour,'openwrt' kind,'wan' source,'OpenWrt WAN' label,rx,tx FROM {alias}.traffic"
+                db.execute(f"SELECT 1 FROM {alias}.traffic LIMIT 1").fetchone()
+            else:
+                if db.execute(f"PRAGMA {alias}.user_version").fetchone() != (FORMAT_VERSION,):
+                    continue
+                table = f"SELECT hour,kind,source,label,rx,tx FROM {alias}.bandwidth_traffic"
+                db.execute(f"SELECT 1 FROM {alias}.bandwidth_traffic LIMIT 1").fetchone()
+            parts.append(f"""SELECT n.* FROM ({table}) n WHERE NOT EXISTS (
+                SELECT 1 FROM legacy_traffic l WHERE l.kind=n.kind
+                AND (l.hour=n.hour OR (l.hour=substr(n.hour,1,10)||'T00'
+                AND substr(n.hour,1,10)<(SELECT substr(MAX(hour),1,10) FROM legacy_traffic WHERE kind=n.kind)
+                AND NOT EXISTS (SELECT 1 FROM legacy_traffic d WHERE d.kind=n.kind
+                    AND d.hour>l.hour AND d.hour<substr(n.hour,1,10)||'U'))))""")
+        except sqlite3.Error:
+            continue
+    if not imported and len(parts) == 1:
+        return False
+    union = " UNION ALL ".join(parts)
+    db.execute("CREATE TEMP VIEW report_traffic AS " + union)
+    return True
+
+
+def report(path, day, period, kind, source="", page=1, *, overlays=None):
     start, stop = bounds(day, period)
     result = {
         "status": "unavailable", "start": start.isoformat(),
         "end": (stop - timedelta(days=1)).isoformat(), "buckets": [], "rows": [],
         "first": None, "last": None, "destinations": [], "destinations_status": "unavailable",
     }
-    if not path:
+    if not path and not overlays:
         return result
     begin, end = start.isoformat(), stop.isoformat()
     where = (begin, end, kind)
     try:
-        uri = Path(path).absolute().as_uri() + "?mode=ro"
+        imported = bool(path and Path(path).is_file())
+        uri = Path(path).absolute().as_uri() + "?mode=ro" if imported else ":memory:"
         with closing(sqlite3.connect(uri, uri=True, timeout=1)) as db:
             db.execute("PRAGMA trusted_schema = OFF")
-            db.execute("PRAGMA query_only = ON")
             deadline = monotonic() + 3
             db.set_progress_handler(lambda: monotonic() >= deadline, 2000)
-            if db.execute("PRAGMA user_version").fetchone() != (FORMAT_VERSION,):
+            if imported and db.execute("PRAGMA user_version").fetchone() != (FORMAT_VERSION,):
                 return result
+            if overlays is not None:
+                if not create_combined_view(db, imported, overlays, kind):
+                    return result
+                result["combined"] = True
+                result["import_available"] = imported
+            elif not imported:
+                return result
+            else:
+                db.execute("CREATE TEMP VIEW report_traffic AS SELECT * FROM main.bandwidth_traffic")
+            db.execute("PRAGMA query_only = ON")
             db.row_factory = sqlite3.Row
             metadata = db.execute("""
-                SELECT MIN(hour), MAX(hour) FROM bandwidth_traffic
+                SELECT MIN(hour), MAX(hour) FROM report_traffic
                 WHERE kind = ? AND (? = '' OR source = ?)
             """, (kind, source, source)).fetchone() if kind != "compare" else db.execute("""
-                SELECT MIN(hour), MAX(hour) FROM bandwidth_traffic
+                SELECT MIN(hour), MAX(hour) FROM report_traffic
                 WHERE kind IN ('host', 'openwrt', 'modem')
             """).fetchone()
             result["first"], result["last"] = metadata
@@ -90,7 +146,7 @@ def report(path, day, period, kind, source="", page=1):
                 series = {"host": "buckets", "openwrt": "router_buckets", "modem": "modem_buckets"}
                 for row in db.execute("""
                     SELECT substr(hour, 1, ?) AS bucket, kind, SUM(rx) AS rx, SUM(tx) AS tx
-                    FROM bandwidth_traffic WHERE hour >= ? AND hour < ?
+                    FROM report_traffic WHERE hour >= ? AND hour < ?
                         AND kind IN ('host', 'openwrt', 'modem')
                     GROUP BY bucket, kind ORDER BY bucket
                 """, (PERIODS[period], begin, end)):
@@ -99,12 +155,12 @@ def report(path, day, period, kind, source="", page=1):
                 return result
             result["rows"] = [dict(row) for row in db.execute("""
                 SELECT source, MAX(label) AS label, SUM(rx) AS rx, SUM(tx) AS tx
-                FROM bandwidth_traffic WHERE hour >= ? AND hour < ? AND kind = ?
+                FROM report_traffic WHERE hour >= ? AND hour < ? AND kind = ?
                 GROUP BY source ORDER BY SUM(rx + tx) DESC, source LIMIT 100
             """, where)]
             result["buckets"] = [dict(row) for row in db.execute("""
                 SELECT substr(hour, 1, ?) AS bucket, SUM(rx) AS rx, SUM(tx) AS tx
-                FROM bandwidth_traffic WHERE hour >= ? AND hour < ? AND kind = ?
+                FROM report_traffic WHERE hour >= ? AND hour < ? AND kind = ?
                     AND (? = '' OR source = ?)
                 GROUP BY bucket ORDER BY bucket
             """, (PERIODS[period], *where, source, source))]
@@ -120,10 +176,10 @@ def report(path, day, period, kind, source="", page=1):
             rows = db.execute("""
                 SELECT ip, protocol, port, domain, evidence, SUM(rx) AS rx, SUM(tx) AS tx
                 FROM bandwidth_destinations WHERE day >= ? AND day < ?
-                    AND (app = ? OR (? AND app GLOB '@host:*'))
+                    AND (app = ? OR (? AND app IN ('addon_' || ?, 'app_' || ?)) OR (? AND app GLOB '@host:*'))
                 GROUP BY ip, protocol, port, domain, evidence
                 ORDER BY SUM(rx + tx) DESC, ip, protocol, port, domain, evidence LIMIT 101 OFFSET ?
-            """, (begin, end, owner, all_host, (page - 1) * 100)).fetchall()
+            """, (begin, end, owner, kind == "app" and overlays is not None, owner, owner, all_host, (page - 1) * 100)).fetchall()
             result["destinations"] = [
                 {**dict(row), "scope": address_scope(row["ip"]),
                  "protocol": PROTOCOLS.get(row["protocol"], f"IP {row['protocol']}")}
@@ -137,3 +193,4 @@ def report(path, day, period, kind, source="", page=1):
         # Destination queries may time out on large imports; keep available period totals.
         return result
     return result
+

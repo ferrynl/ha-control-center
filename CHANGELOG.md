@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+
+- Restore the HA Bandwidth public-IP lookup/cache implementation and the on-demand button for imported and native reports. Keep token configuration private; recover LAN names from OpenWrt host hints. (#143)
+- Read validated imported and native traffic together across day/week/month/year reports, including the correct server interface versus router WAN scope. Prefer imported buckets for overlapping samples; leave the validated backup untouched. (#130, #131)
+- Restore independent Docker-interface deltas rather than using Supervisor network counters. Preserve previous unverified app data in its original file and expose it separately; report unavailable Docker collection without inventing traffic. (#129)
+- Add regression tests for cutover continuity, source identity, IPinfo persistence and source isolation. (#135)
 ## [1.0.7](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.7)
 
 - Log OpenWrt WAN and Bandwidth Monitor failures with the request stage and protocol error code, and report recovery without logging credentials or repeating the same error every minute. [#4](https://github.com/ferrynl/ha-control-center/issues/4)
@@ -222,3 +227,4 @@ Published in the experimental HA Apps channel for AMD64 and ARM64. Both images p
 - Show migration HTTP failures and log scoped failure categories without exposing source data.
 - Add regression tests for empty and invalid request framing.
 - Real HAOS migration acceptance remains required; no source data is deleted.
+

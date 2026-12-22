@@ -12,7 +12,8 @@ from pathlib import Path
 from . import VERSION
 from .app_traffic import AppTraffic
 from .native_traffic import NativeTrafficHistory
-from .peer_traffic_worker import report_peers
+from .peer_traffic_worker import report_peers, trusted_history, EMBEDDED_SHARE, SHARE, DATABASE
+from .ipinfo import IPInfo
 from .bandwidth import BandwidthMonitor
 from .bandwidth_report import KINDS, PERIODS, report as bandwidth_report
 from .imported_history import read_import
@@ -58,7 +59,8 @@ class Handler(BaseHTTPRequestHandler):
     settings_store = SettingsStore('/data/control-center')
     migration_store = MigrationStore('/data/control-center')
     bandwidth = BandwidthMonitor()
-    app_traffic = AppTraffic("/data/control-center/app-traffic.sqlite3")
+    ipinfo = IPInfo("/data/control-center/ipinfo.sqlite3")
+    app_traffic = AppTraffic("/data/control-center/app-traffic-docker.sqlite3")
     network = NetworkMonitor()
     dns_settings = DNSSettings('/data/control-center')
     dns = DNSMonitor(dns_settings)
@@ -78,6 +80,34 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.client_address[0] != "172.30.32.2":
             self.send_error(403)
+            return
+        if self.path == "/api/ipinfo/settings":
+            self.close_connection = True
+            try:
+                lengths = self.headers.get_all("Content-Length", [])
+                if (self.headers.get("X-CC-IPInfo") != "save"
+                        or self.headers.get("Content-Type") != "application/json"
+                        or self.headers.get("Transfer-Encoding") or len(lengths) != 1):
+                    raise ValueError
+                length = int(lengths[0])
+                if not 0 < length <= 1024:
+                    raise ValueError
+                self.connection.settimeout(5)
+                raw = self.rfile.read(length)
+                data = json.loads(raw)
+                if len(raw) != length or not isinstance(data, dict) or set(data) != {"token"}:
+                    raise ValueError
+                self.ipinfo.save_token(data["token"])
+            except (OSError, ValueError, sqlite3.Error, RecursionError):
+                self.send_error(400, "Invalid IPinfo settings")
+                return
+            body = self.encode_json({"configured": True})
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
             return
         if self.path == "/api/security/scan":
             action = self.headers.get("X-CC-Scan")
@@ -462,6 +492,17 @@ class Handler(BaseHTTPRequestHandler):
                 source = None
             body = self.encode_json(source)
             kind = "application/json"
+        elif path == "/api/ipinfo":
+            try:
+                query = parse_qs(self.path.partition("?")[2], max_num_fields=1)
+                database = os.environ.get("CONTROL_CENTER_IMPORTED_HISTORY_PATH") or self.migration_store.path("bandwidth")
+                result = self.ipinfo.lookup(query.get("ip", [""])[0], self.ipinfo.token(), database)
+            except ValueError as error:
+                result = {"error": str(error)}
+            except (OSError, sqlite3.Error):
+                result = {"error": "IPinfo-opslag niet beschikbaar."}
+            body = self.encode_json(result)
+            kind = "application/json"
         elif path == "/api/bandwidth/report":
             try:
                 query = parse_qs(self.path.partition("?")[2], max_num_fields=6)
@@ -473,10 +514,27 @@ class Handler(BaseHTTPRequestHandler):
                 if period not in PERIODS or view not in (*KINDS, "wan") or len(source) > 250 or not 1 <= page <= 100_000:
                     raise ValueError
                 database = os.environ.get("CONTROL_CENTER_IMPORTED_HISTORY_PATH") or self.migration_store.path("bandwidth")
-                source_mode = query.get("mode", ["import"])[0]
-                if source_mode not in ("import", "native") or source_mode == "native" and view not in ("app", "peer", "device"):
+                source_mode = query.get("mode", ["auto"])[0]
+                if source_mode not in ("import", "native", "auto", "unverified") or source_mode == "native" and view not in ("app", "peer", "device"):
                     raise ValueError
-                if source_mode == "native":
+                if source_mode == "unverified":
+                    if view != "app":
+                        raise ValueError
+                    result = bandwidth_report("/data/control-center/app-traffic.sqlite3", day, period, "app", source, page)
+                    result["unverified"] = True
+                elif source_mode == "auto":
+                    host = trusted_history(EMBEDDED_SHARE, "host.sqlite3") or trusted_history(SHARE, "host.sqlite3")
+                    peer = trusted_history(EMBEDDED_SHARE, DATABASE) or trusted_history(SHARE, DATABASE)
+                    overlays = [(host, "host"), (peer, "peer"), (self.app_traffic.path, "app"),
+                                (self.device_traffic.path, "device"), (self.wan_history.path, "openwrt")]
+                    result = bandwidth_report(database, day, period, "openwrt" if view == "wan" else view,
+                                              source, page, overlays=overlays)
+                    if view == "app":
+                        result["collector"] = self.app_traffic.collector
+                    if view == "wan":
+                        result["native_wan"] = True
+                        result["collector_active"] = self.router.snapshot["status"] == "reported"
+                elif source_mode == "native":
                     if view == "peer":
                         result = report_peers(day, period, source, page)
                     elif view == "device":
@@ -485,16 +543,19 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         result = self.app_traffic.report(day, period, source, page)
                 elif view == "wan":
-                    result = self.wan_history.report(day, period)
-                    result["collector_active"] = self.router.snapshot["status"] == "reported"
+                    result = bandwidth_report(database, day, period, "openwrt", source, page)
                 else:
                     result = bandwidth_report(database, day, period, view, source, page)
-                    if view == "compare":
-                        result["native_router_buckets"] = self.wan_history.report(day, period)["buckets"]
+
             except (KeyError, ValueError, OverflowError):
                 self.send_error(400, "Invalid bandwidth report selection")
                 return
-            body = self.encode_json(result)
+            hints = self.router.hosts
+            for row in (result.get("rows", []) if view == "peer" else []) + result.get("destinations", []):
+                address = row.get("ip", row.get("source"))
+                if address in hints:
+                    row["router_host"] = hints[address]
+            body = self.encode_json(self.ipinfo.decorate(result, database, peer=view == "peer"))
             kind = "application/json"
         elif path == "/api/bandwidth":
             body = self.encode_json(self.bandwidth.snapshot)
@@ -584,4 +645,5 @@ if __name__ == "__main__":
             Handler.router.refresh.set()
             for collector in collectors:
                 collector.join(12)
+
 
