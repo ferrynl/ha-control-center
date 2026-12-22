@@ -95,4 +95,3 @@ class AppTraffic(NativeTrafficHistory):
             while not stop.is_set():
                 self.collect(pool)
                 stop.wait(INTERVAL)
-

@@ -151,4 +151,3 @@ def snapshot():
     if companion and companion.get("status") == "checked":
         return companion
     return embedded or companion
-

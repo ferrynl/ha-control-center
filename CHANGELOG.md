@@ -227,4 +227,3 @@ Published in the experimental HA Apps channel for AMD64 and ARM64. Both images p
 - Show migration HTTP failures and log scoped failure categories without exposing source data.
 - Add regression tests for empty and invalid request framing.
 - Real HAOS migration acceptance remains required; no source data is deleted.
-

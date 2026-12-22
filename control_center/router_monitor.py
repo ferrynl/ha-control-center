@@ -125,4 +125,3 @@ class RouterMonitor:
                     wan_failure, "WAN", ("configuration", "invalid_configuration", "-", None),
                 )
             self.refresh.wait(60)
-

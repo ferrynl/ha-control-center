@@ -193,4 +193,3 @@ def report(path, day, period, kind, source="", page=1, *, overlays=None):
         # Destination queries may time out on large imports; keep available period totals.
         return result
     return result
-

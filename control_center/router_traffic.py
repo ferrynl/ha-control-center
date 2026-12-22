@@ -134,4 +134,3 @@ def hosts_by_ip(hints, router_url):
         if not device["name"]:
             device["name"] = "OpenWrt-router"
     return addresses
-

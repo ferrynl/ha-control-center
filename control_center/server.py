@@ -645,5 +645,3 @@ if __name__ == "__main__":
             Handler.router.refresh.set()
             for collector in collectors:
                 collector.join(12)
-
-

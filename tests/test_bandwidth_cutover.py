@@ -2,6 +2,10 @@ from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import sqlite3
+import http.client
+import json
+from http.server import ThreadingHTTPServer
+from threading import Thread
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -11,6 +15,8 @@ from control_center.bandwidth_report import report
 from control_center.ipinfo import IPInfo, public_ip
 from control_center.native_traffic import NativeTrafficHistory
 from control_center.wan_history import WanHistory
+from control_center.server import Handler
+from control_center.migration_store import MigrationStore
 
 
 class CutoverTests(unittest.TestCase):
@@ -86,6 +92,57 @@ class CutoverTests(unittest.TestCase):
             history.collect(None)
         self.assertEqual(history.collector["status"], "worker_missing")
         self.assertFalse(self.native.exists())
+
+    def test_ingress_report_and_ipinfo_endpoints(self):
+        root = self.root
+        class LocalHandler(Handler):
+            ipinfo = IPInfo(root / "local-ipinfo.sqlite")
+            migration_store = MigrationStore(root)
+            app_traffic = AppTraffic(root / "app.sqlite")
+            device_traffic = NativeTrafficHistory(root / "device.sqlite", "device")
+            wan_history = WanHistory(root / "wan.sqlite")
+
+            def setup(self):
+                super().setup()
+                self.client_address = ("172.30.32.2", self.client_address[1])
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), LocalHandler)
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+        try:
+            with patch.dict("os.environ", {"CONTROL_CENTER_IMPORTED_HISTORY_PATH": str(self.imported)}):
+                connection.request("GET", "/api/bandwidth/report?kind=peer&date=2026-12-21&mode=auto")
+                response = connection.getresponse()
+                self.assertEqual(response.status, 200)
+                row = json.loads(response.read())["rows"][0]
+                self.assertEqual(row["lookup_ip"], "8.8.8.8")
+                self.assertEqual(row["ipinfo"]["asn"], "AS15169")
+
+                connection.request("GET", "/api/ipinfo?ip=8.8.8.8")
+                response = connection.getresponse()
+                self.assertEqual(json.loads(response.read())["asn"], "AS15169")
+
+                connection.request("POST", "/api/ipinfo/settings",
+                                   body=json.dumps({"token": "testSecret123"}),
+                                   headers={"Content-Type": "application/json", "X-CC-IPInfo": "save"})
+                response = connection.getresponse()
+                self.assertEqual(response.status, 200)
+                self.assertNotIn(b"testSecret123", response.read())
+                self.assertEqual(LocalHandler.ipinfo.token(), "testSecret123")
+
+                connection.request("POST", "/api/ipinfo/settings",
+                                   body=json.dumps({"token": "anotherToken"}),
+                                   headers={"Content-Type": "application/json"})
+                response = connection.getresponse()
+                self.assertEqual(response.status, 400)
+                response.read()
+                self.assertEqual(LocalHandler.ipinfo.token(), "testSecret123")
+        finally:
+            connection.close()
+            server.shutdown()
+            server.server_close()
+            thread.join(3)
 
     def test_interface_reset_does_not_discard_other_interface(self):
         history = AppTraffic(self.native)

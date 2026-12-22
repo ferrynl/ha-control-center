@@ -74,4 +74,3 @@ class NativeTrafficHistory:
 
     def report(self, day, period, source="", page=1):
         return {**report(self.path, day, period, self.kind, source, page), "native_" + self.kind: True}
-
