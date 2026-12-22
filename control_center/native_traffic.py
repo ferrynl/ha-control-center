@@ -47,10 +47,12 @@ class NativeTrafficHistory:
                     rx INTEGER NOT NULL, tx INTEGER NOT NULL
                 ) WITHOUT ROWID
             """)
-            for source, label, rx, tx in readings:
-                current_generation = generations.get(source, generation) if generations else generation
+            for reading in readings:
+                source, label, rx, tx = reading[:4]
+                baseline = reading[4] if len(reading) == 5 else source
+                current_generation = generations.get(baseline, generation) if generations else generation
                 previous = db.execute(
-                    "SELECT stamp, generation, rx, tx FROM traffic_baseline WHERE source=?", (source,)
+                    "SELECT stamp, generation, rx, tx FROM traffic_baseline WHERE source=?", (baseline,)
                 ).fetchone()
                 if previous:
                     last, old_generation, old_rx, old_tx = previous
@@ -59,7 +61,7 @@ class NativeTrafficHistory:
                     if current_generation == old_generation and stamp-last <= MAX_GAP and rx >= old_rx and tx >= old_tx:
                         deltas.append((hour, self.kind, source, label, rx-old_rx, tx-old_tx))
                 db.execute("INSERT OR REPLACE INTO traffic_baseline VALUES (?, ?, ?, ?, ?)",
-                           (source, stamp, current_generation, rx, tx))
+                           (baseline, stamp, current_generation, rx, tx))
             db.execute("DELETE FROM traffic_baseline WHERE stamp < ?", (stamp-MAX_GAP,))
             self.add(db, deltas, at)
 

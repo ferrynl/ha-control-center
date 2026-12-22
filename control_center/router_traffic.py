@@ -81,13 +81,56 @@ def device_readings(client):
     url = ubus_url(client.settings["openwrt_url"])
     if not client.session:
         client.login(url)
+    try:
+        hosts = client.call(url, client.session, "luci-rpc", "getHostHints", {})
+        if not isinstance(hosts, dict):
+            hosts = {}
+    except (OSError, ValueError):
+        hosts = {}
+    client.hosts = hosts_by_ip(hosts, client.settings["openwrt_url"])
     periods = query_bandwidth(client.opener, url, client.session, PERIODS_COMMAND).get("periods")
     if not isinstance(periods, list) or not periods or len(periods) > 400:
         raise ValueError("No OpenWrt accounting period")
     period = max(date.fromisoformat(item).isoformat() for item in periods if isinstance(item, str))
     report = query_bandwidth(client.opener, url, client.session, COUNTERS_COMMAND)
-    try:
-        hosts = client.call(url, client.session, "luci-rpc", "getHostHints", {})
-    except (OSError, ValueError):
-        hosts = {}
     return url, period, list(device_counters(report, {key.lower(): value for key, value in hosts.items()}))
+
+
+
+def hosts_by_ip(hints, router_url):
+    addresses = {}
+    conflicts = set()
+    for raw_mac, info in hints.items():
+        mac = raw_mac.lower()
+        if not MAC.fullmatch(mac) or mac == "00:00:00:00:00:00" or not isinstance(info, dict):
+            continue
+        name = info.get("name")
+        name = name.strip()[:120] if isinstance(name, str) else ""
+        for field in ("ipaddrs", "ip6addrs"):
+            values = info.get(field)
+            if not isinstance(values, list):
+                continue
+            for value in values:
+                if not isinstance(value, str):
+                    continue
+                try:
+                    ip = ipaddress.ip_address(value)
+                except ValueError:
+                    continue
+                if ip.is_unspecified or ip.is_multicast or getattr(ip, "scope_id", None):
+                    continue
+                key = str(ip)
+                if key in addresses and addresses[key]["mac"] != mac:
+                    conflicts.add(key)
+                addresses[key] = {"name": name, "mac": mac}
+    for key in conflicts:
+        addresses.pop(key, None)
+    try:
+        router = str(ipaddress.ip_address(urlsplit(router_url.strip()).hostname))
+    except ValueError:
+        pass
+    else:
+        device = addresses.setdefault(router, {"name": "", "mac": ""})
+        if not device["name"]:
+            device["name"] = "OpenWrt-router"
+    return addresses

@@ -127,7 +127,7 @@ def route(request):
                                       "cve": {"status": "matched_build", "total": 3, "fixable": 1}}]})
     elif name == "api/bandwidth/source":
         request.fulfill(json={"path": "/api/hassio_ingress/abc123abc123abc123"})
-    elif name.startswith("api/hassio_ingress/abc123abc123abc123/api/ipinfo?"):
+    elif name.startswith(("api/ipinfo?", "api/hassio_ingress/abc123abc123abc123/api/ipinfo?")):
         assert parse_qs(urlsplit(request.request.url).query)["ip"] == ["8.8.8.8"]
         request.fulfill(json={"asn": "AS15169", "as_name": "Google LLC", "as_domain": "google.com"})
     elif name.startswith(("api/bandwidth/report?", "api/hassio_ingress/abc123abc123abc123/api/traffic?")):
@@ -136,7 +136,7 @@ def route(request):
         bucket = selected + "T02" if query["period"][0] == "day" else selected
         if query["kind"] == ["wan"]:
             request.fulfill(json={"status": "reported", "start": selected, "end": selected,
-                                  "native_wan": True, "buckets": [{"bucket": bucket, "rx": 1600, "tx": 300}]
+                                  "native_wan": True, "combined": query.get("mode") == ["auto"], "buckets": [{"bucket": bucket, "rx": 1600, "tx": 300}]
                                   if getattr(request.request.frame.page, "native_wan_enabled", False) else []})
             return
         apps = query["kind"] == ["app"]
@@ -159,7 +159,7 @@ def route(request):
                              "scope": "Publiek IP", "rx": 2, "tx": 8,
                              "domain": "second.example" if next_page else "first.example"}]
         request.fulfill(json={"status": "reported", "start": selected, "end": selected,
-            "first": selected + "T00",
+            "combined": query.get("mode") == ["auto"], "first": selected + "T00",
             "last": "2026-12-13T23",
             "router_buckets": [{"bucket": bucket, "rx": 24, "tx": 16}]
                 if query["kind"] == ["compare"] and selected == "2026-12-13" else [],
@@ -294,8 +294,8 @@ with sync_playwright() as p:
         navigate("bandwidth")
         bandwidth = page.locator("#module-bandwidth")
         bandwidth.get_by_role("img", name="Verkeer over tijd").wait_for()
-        assert bandwidth.get_by_role("status").get_by_text("Live HA Bandwidth", exact=False).is_visible()
-        assert bandwidth.get_by_role("row", name="OpenWrt WAN", exact=False).get_by_text("0 B", exact=True).is_visible()
+        assert bandwidth.get_by_role("status").get_by_text("Server · historie en nieuwe metingen", exact=False).is_visible()
+        assert bandwidth.get_by_role("row", name="OpenWrt WAN", exact=False).count() == 0
         assert bandwidth.get_by_role("cell", name="example.test", exact=True).is_visible()
         filter_box = bandwidth.get_by_role("searchbox", name="Bestemmingen filteren")
         filter_box.fill("afwezig")
@@ -322,8 +322,9 @@ with sync_playwright() as p:
         bandwidth.get_by_role("button", name="Week", exact=True).and_(bandwidth.locator("[aria-pressed=true]")).wait_for()
         bandwidth.get_by_role("img", name="Verkeer over tijd").wait_for()
         page.native_wan_enabled = True
+        bandwidth.get_by_label("Gegevensbron").select_option("auto")
         bandwidth.get_by_role("button", name="OpenWrt WAN", exact=True).click()
-        bandwidth.get_by_text("OpenWrt WAN · gemeten door Control Center", exact=False).wait_for()
+        bandwidth.get_by_text("OpenWrt WAN · historie en nieuwe metingen", exact=False).wait_for()
         bandwidth.get_by_role("img", name="Verkeer over tijd").wait_for()
         navigate("performance")
         page.locator("#module-performance").get_by_role("cell", name="0%", exact=True).wait_for()
@@ -461,80 +462,45 @@ with sync_playwright() as p:
         assert not errors,errors
         page.close()
     page = browser.new_page(viewport={"width": 390, "height": 844})
-    page.clock.install()
-    wan_requests = []
     def cutover_route(request):
         url = urlsplit(request.request.url)
         query = parse_qs(url.query)
         if url.path == "/api/bandwidth/source":
             request.fulfill(json=None)
-        elif url.path == "/api/bandwidth/report" and query.get("kind") == ["wan"]:
-            chosen = query["date"][0]
-            wan_requests.append(chosen)
-            request.fulfill(json={"status": "reported", "start": chosen, "end": chosen, "native_wan": True,
-                                  "buckets": [{"bucket": chosen + "T18", "rx": len(wan_requests)*1000, "tx": 500}]})
-        elif url.path == "/api/bandwidth/report" and query.get("kind", [""])[0] in {"app", "peer", "device"}:
+        elif url.path == "/api/bandwidth/report" and query.get("mode") == ["auto"]:
             kind = query["kind"][0]
-            historical, label = {
-                "app": ("2026-12-13", "Archived app"),
-                "peer": ("2026-12-12", "Archived IP"),
-                "device": ("2026-12-11", "Archived device"),
-            }[kind]
             chosen = query["date"][0]
-            request.fulfill(json={"status": "reported", "start": chosen, "end": chosen, "last": historical+"T18",
-                                  "buckets": [{"bucket": chosen+"T18", "rx": 4000, "tx": 500}] if chosen == historical else [],
-                                  "rows": [{"source": label, "label": label, "rx": 4000, "tx": 500}] if chosen == historical else []})
+            label = {"host": "eth0", "app": "Example app", "peer": "8.8.8.8", "device": "Example device",
+                     "wan": "wan", "compare": "eth0"}[kind]
+            bucket = chosen + "T18" if query["period"] == ["day"] else chosen
+            row = {"source": label, "label": label, "rx": 4000, "tx": 500}
+            if kind == "peer":
+                row["lookup_ip"] = "8.8.8.8"
+            request.fulfill(json={"status": "reported", "combined": True, "start": chosen, "end": chosen,
+                                  "first": "2026-12-01T00", "rows": [row],
+                                  "buckets": [{"bucket": bucket, "rx": 4000, "tx": 500}]})
         else:
             route(request)
 
     page.route("http://cc.test/**", cutover_route)
     page.goto("http://cc.test/")
     card = page.locator(".dashboard-traffic")
-    card.get_by_text("OpenWrt WAN · gemeten door Control Center", exact=False).wait_for()
-    card.get_by_role("strong").filter(has_text="1 kB").wait_for()
-    page.clock.fast_forward(61000)
-    card.get_by_role("strong").filter(has_text="2 kB").wait_for()
-    assert len(wan_requests) == 2
-    card.get_by_role("button", name="Maand", exact=True).click()
-    card.get_by_role("status").get_by_text("Geïmporteerde historie", exact=False).wait_for()
-    assert len(wan_requests) == 2
-    card.get_by_role("button", name="OpenWrt WAN", exact=True).click()
-    card.get_by_text("OpenWrt WAN · gemeten door Control Center", exact=False).wait_for()
-    card.get_by_role("button", name="Geïmporteerde historie bekijken").click()
-    card.get_by_role("status").get_by_text("Geïmporteerde historie", exact=False).wait_for()
-    assert card.get_by_label("Gegevensbron").input_value() == "import"
-    card.get_by_role("button", name="Dag", exact=True).click()
-    for tab, heading, expected_date in [
-        ("Apps", "Verkeer per app", "2026-12-13"),
-        ("IP-adressen", "Verkeer per IP-adres", "2026-12-12"),
-        ("Apparaten", "Verkeer per apparaat", "2026-12-11"),
-    ]:
+    card.get_by_text("Server · historie en nieuwe metingen", exact=False).wait_for()
+    card.get_by_role("img", name="Verkeer over tijd").wait_for()
+    initial_date = card.get_by_label("Datum", exact=True).input_value()
+    for tab, heading in [("Apps", "Verkeer per app"), ("IP-adressen", "Verkeer per IP-adres"),
+                         ("Apparaten", "Verkeer per apparaat")]:
         card.get_by_role("button", name=tab, exact=True).click()
         card.get_by_role("heading", name=heading).wait_for()
-        assert card.get_by_label("Datum", exact=True).input_value() == expected_date
-        assert "Geïmporteerde historie" in card.get_by_role("status").inner_text()
-    card.get_by_role("button", name="Vandaag").click()
-    card.get_by_text("Geen geïmporteerde metingen", exact=False).wait_for()
-    assert card.get_by_label("Datum", exact=True).input_value() != "2026-12-11"
-    page.unroute("http://cc.test/**", cutover_route)
-    def native_route(request):
-        url = urlsplit(request.request.url)
-        query = parse_qs(url.query)
-        if url.path == "/api/bandwidth/report" and query.get("mode") == ["native"]:
-            chosen = query["date"][0]
-            key = query["kind"][0]
-            label = {"app": "Live app", "peer": "8.8.8.8", "device": "Live device"}[key]
-            request.fulfill(json={"status": "reported", "start": chosen, "end": chosen, "native_"+key: True,
-                                  "collector_active": True, "buckets": [{"bucket": chosen+"T18", "rx": 4000, "tx": 500}],
-                                  "rows": [{"source": label, "label": label, "rx": 4000, "tx": 500}]})
-        else:
-            cutover_route(request)
-    page.route("http://cc.test/**", native_route)
-    card.get_by_label("Gegevensbron").select_option("auto")
-    for title, source_prefix in [
-        ("Apps", "Live apps"), ("IP-adressen", "Live IP-adressen"), ("Apparaten", "Live apparaten"),
-    ]:
-        card.get_by_role("button", name=title, exact=True).click()
-        card.get_by_role("status").get_by_text(source_prefix, exact=False).wait_for()
-        card.get_by_role("img", name="Verkeer over tijd", exact=True).wait_for()
+        assert card.get_by_label("Datum", exact=True).input_value() == initial_date
+        assert "historie en nieuwe metingen" in card.get_by_role("status").inner_text()
+        if tab == "IP-adressen":
+            card.get_by_role("button", name="IP-info opvragen voor 8.8.8.8").click()
+            card.get_by_role("cell", name="AS15169 · Google LLC · google.com").wait_for()
+    card.get_by_role("button", name="Maand", exact=True).click()
+    card.get_by_role("img", name="Verkeer over tijd").wait_for()
+    card.get_by_role("button", name="OpenWrt WAN", exact=True).click()
+    card.get_by_role("status").get_by_text("OpenWrt WAN · historie en nieuwe metingen", exact=False).wait_for()
+    card.get_by_role("button", name="Server", exact=True).click()
+    card.get_by_role("status").get_by_text("Server · historie en nieuwe metingen", exact=False).wait_for()
     browser.close()

@@ -61,6 +61,7 @@ class RouterMonitor:
         self.store = store
         self.history = history
         self.device_history = device_history
+        self.hosts = {}
         self.device_status = "not_configured"
         self.snapshot = {"status": "not_configured"}
 
@@ -78,6 +79,7 @@ class RouterMonitor:
                     client = previous = None
                     self.snapshot = {"status": "not_configured"}
                     self.device_status = "not_configured"
+                    self.hosts = {}
                     wan_failure = devices_failure = None
                 else:
                     if client is None or config != previous:
@@ -114,6 +116,7 @@ class RouterMonitor:
                             devices_failure = report_failure(
                                 devices_failure, "apparaten", ("bandwidth_monitor", reason, "-", None),
                             )
+                    self.hosts = getattr(client, "hosts", {})
             except (OSError, ValueError, TypeError, RecursionError):
                 client = previous = None
                 self.snapshot = {"status": "invalid_configuration"}
