@@ -478,7 +478,9 @@ with sync_playwright() as p:
                 row["lookup_ip"] = "8.8.8.8"
             request.fulfill(json={"status": "reported", "combined": True, "start": chosen, "end": chosen,
                                   "first": "2026-12-01T00", "rows": [row],
-                                  "buckets": [{"bucket": bucket, "rx": 4000, "tx": 500}]})
+                                  "buckets": [{"bucket": bucket, "rx": 4000, "tx": 500}],
+                                  "app_history_sources": {"previous_app": {"rx": 3000, "tx": 400, "hours": 1},
+                                                          "native": {"rx": 1000, "tx": 100, "hours": 1}} if kind == "app" else {}})
         else:
             route(request)
 
@@ -494,6 +496,10 @@ with sync_playwright() as p:
         card.get_by_role("heading", name=heading).wait_for()
         assert card.get_by_label("Datum", exact=True).input_value() == initial_date
         assert "historie en nieuwe metingen" in card.get_by_role("status").inner_text()
+        if tab == "Apps":
+            assert card.get_by_label("Gegevensbron").input_value() == "auto"
+            assert "Inclusief eerdere appmetingen (onbevestigd)" in card.get_by_role("status").inner_text()
+            card.get_by_role("img", name="Verkeer over tijd").wait_for()
         if tab == "IP-adressen":
             card.get_by_role("button", name="IP-info opvragen voor 8.8.8.8").click()
             card.get_by_role("cell", name="AS15169 · Google LLC · google.com").wait_for()

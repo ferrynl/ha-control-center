@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## [1.0.9](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.9)
+
+- Include pre-upgrade app measurements in the automatic report alongside imported and current Docker history. Prefer imported data, then saved app hours, and use current Docker measurements for remaining app hours without double counting. Keep earlier estimates labeled and all original stores unchanged. (#146)
+- Keep OpenWrt WAN directly accessible from the Server view without mixing router and server traffic. Improve missing app-collector status and test upgrade continuity across all periods. (#146)
+
 ## [1.0.8](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.8)
 
 - Restore the HA Bandwidth public-IP lookup/cache implementation and the on-demand button for imported and native reports. Keep token configuration private; recover LAN names from OpenWrt host hints. (#143)

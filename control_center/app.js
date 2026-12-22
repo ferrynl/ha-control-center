@@ -466,7 +466,6 @@ async function loadBandwidth(section, {summary=false}={}) {
   date.addEventListener("change",()=>loadReport());
   todayButton.addEventListener("click",()=>{date.value=trafficDate();loadReport();});
   origin.addEventListener("change",()=>{
-    if(kind==="wan"){kind="host";source="";}
     loadReport();
   });
 
@@ -568,12 +567,22 @@ async function loadBandwidth(section, {summary=false}={}) {
       const updated=new Date(report.status.updated);
       if(Number.isFinite(updated.valueOf()))state.textContent+=" · laatste meting "+updated.toLocaleString("nl-NL");
     }
+    if(kind==="host"&&origin.value==="auto"){
+      output.append(reportButton("OpenWrt WAN bekijken (vorige Server-weergave)",()=>{
+        kind="wan";source="";loadReport();
+      }));
+    }
+    if(kind==="app"&&report.app_history_sources?.previous_app){
+      state.textContent+=" · Inclusief eerdere appmetingen (onbevestigd), zonder dubbele uren per app";
+    }
     if(report.native_wan&&!report.combined)output.append(reportButton("Geïmporteerde historie bekijken",()=>{
       source="";origin.value="import";loadReport();
     }));
     const available=report.buckets.length||report.rows.length||report.destinations.length||report.router_buckets?.length||report.modem_buckets?.length;
     if(!available){
-      state.textContent=report.native_wan?"Geen OpenWrt-verkeer opgeslagen voor deze datum. Er zijn twee geldige metingen nodig.":
+      state.textContent=kind==="app"&&origin.value==="auto"?
+        "Geen appmetingen voor deze selectie. Docker-status: "+(report.collector?.status||"onbekend")+". Controleer de opgeslagen historie.":
+        report.native_wan?"Geen OpenWrt-verkeer opgeslagen voor deze datum. Er zijn twee geldige metingen nodig.":
         report.native_peer&&report.collector_active===false?"IP-meting niet beschikbaar.":
         report.native_device&&report.collector_active===false?"OpenWrt-apparaatmeting niet beschikbaar.":
         report.native_app||report.native_device||report.native_peer?"Geen metingen voor deze periode." :
@@ -582,6 +591,8 @@ async function loadBandwidth(section, {summary=false}={}) {
       const last=report.last?.slice(0,10);
       if(/^\d{4}-\d{2}-\d{2}$/.test(last||"")&&last!==date.value)
         output.append(reportButton("Laatste meting ("+last+")",()=>{date.value=last;loadReport();}));
+      if(kind==="app"&&origin.value==="auto")
+        output.append(reportButton("Oude appmeting bekijken",()=>{origin.value="unverified";loadReport();}));
       if(report.native_app||report.native_peer||report.native_device)
         output.append(reportButton("Geïmporteerde historie bekijken",()=>{origin.value="import";source="";loadReport(1,false,true);}));
       if(!breakdowns.has(kind)&&origin.value!=="import"&&period==="day"&&date.value===trafficDate())fallback(snapshot);
@@ -755,7 +766,7 @@ async function loadBandwidth(section, {summary=false}={}) {
     if(origin.value==="auto"||origin.value==="unverified"){
       const combined=await getJSON("api/bandwidth/report?"+new URLSearchParams({
         ...Object.fromEntries(params),mode:origin.value,page:destinationPage,
-      }),AbortSignal.timeout(6000)).catch(()=>null);
+      }),AbortSignal.timeout(10000)).catch(()=>null);
       if(!section.isConnected||current!==generation)return;
       if(valid(combined)){
         renderLatest(normalize(combined),false,null);

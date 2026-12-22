@@ -61,6 +61,7 @@ class Handler(BaseHTTPRequestHandler):
     bandwidth = BandwidthMonitor()
     ipinfo = IPInfo("/data/control-center/ipinfo.sqlite3")
     app_traffic = AppTraffic("/data/control-center/app-traffic-docker.sqlite3")
+    previous_app_traffic = Path("/data/control-center/app-traffic.sqlite3")
     network = NetworkMonitor()
     dns_settings = DNSSettings('/data/control-center')
     dns = DNSMonitor(dns_settings)
@@ -520,12 +521,13 @@ class Handler(BaseHTTPRequestHandler):
                 if source_mode == "unverified":
                     if view != "app":
                         raise ValueError
-                    result = bandwidth_report("/data/control-center/app-traffic.sqlite3", day, period, "app", source, page)
+                    result = bandwidth_report(self.previous_app_traffic, day, period, "app", source, page)
                     result["unverified"] = True
                 elif source_mode == "auto":
                     host = trusted_history(EMBEDDED_SHARE, "host.sqlite3") or trusted_history(SHARE, "host.sqlite3")
                     peer = trusted_history(EMBEDDED_SHARE, DATABASE) or trusted_history(SHARE, DATABASE)
-                    overlays = [(host, "host"), (peer, "peer"), (self.app_traffic.path, "app"),
+                    overlays = [(host, "host"), (peer, "peer"), (self.previous_app_traffic, "previous_app"),
+                                (self.app_traffic.path, "app"),
                                 (self.device_traffic.path, "device"), (self.wan_history.path, "openwrt")]
                     result = bandwidth_report(database, day, period, "openwrt" if view == "wan" else view,
                                               source, page, overlays=overlays)
