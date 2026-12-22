@@ -56,22 +56,31 @@ def add_ipinfo(db, rows, address_key):
             row["ipinfo"] = info
 
 
-def create_combined_view(db, imported, overlays, kind):
-    """Read both stores without editing either. The import wins overlapping buckets.
+def normalized_traffic(table):
+    """Match legacy addon/app names to the canonical Docker app slug."""
+    return f"""SELECT hour,kind,CASE WHEN kind='app' AND source GLOB 'addon_*' THEN substr(source,7)
+        WHEN kind='app' AND source GLOB 'app_*' THEN substr(source,5) ELSE source END AS source,
+        label,rx,tx FROM ({table})"""
 
-    An old daily rollup covers the entire day; native hourly rows for that day
-    cannot be added safely. An hourly import wins only the same kind/hour.
+
+def create_combined_view(db, imported, overlays, kind):
+    """Read stores without editing them, preferring imported then saved app hours.
+
+    Previous app hours are historical estimates, not verified Docker deltas.
+    They fill gaps; an overlapping hour is selected once per canonical app.
+    A compacted imported day takes precedence over all hourly rows for that day.
     """
     base = "SELECT hour,kind,source,label,rx,tx FROM main.bandwidth_traffic"
     if not imported:
         base = "SELECT '' hour,'' kind,'' source,'' label,0 rx,0 tx WHERE 0"
-    db.execute("CREATE TEMP VIEW legacy_traffic AS " + base)
-    parts = ["""SELECT hour,kind,CASE WHEN kind='app' AND source GLOB 'addon_*' THEN substr(source,7)
-        WHEN kind='app' AND source GLOB 'app_*' THEN substr(source,5) ELSE source END AS source,
-        label,rx,tx FROM legacy_traffic"""]
+    db.execute("CREATE TEMP VIEW legacy_traffic AS " + normalized_traffic(base))
+    parts = ["SELECT *, 'imported' AS origin FROM legacy_traffic"]
+    earlier_apps = None
     # Fixed alias names and SQL fragments only; actual paths are bound.
     for index, (path, native_kind) in enumerate(overlays):
-        if native_kind != kind and not (kind == "compare" and native_kind in ("host", "openwrt", "modem")):
+        previous_app = native_kind == "previous_app"
+        effective_kind = "app" if previous_app else native_kind
+        if effective_kind != kind and not (kind == "compare" and effective_kind in ("host", "openwrt", "modem")):
             continue
         if not path or not Path(path).is_file():
             continue
@@ -87,12 +96,25 @@ def create_combined_view(db, imported, overlays, kind):
                     continue
                 table = f"SELECT hour,kind,source,label,rx,tx FROM {alias}.bandwidth_traffic"
                 db.execute(f"SELECT 1 FROM {alias}.bandwidth_traffic LIMIT 1").fetchone()
-            parts.append(f"""SELECT n.* FROM ({table}) n WHERE NOT EXISTS (
+            if effective_kind == "app":
+                table = normalized_traffic(table + " WHERE kind='app'")
+            match_source = " AND l.source=n.source" if effective_kind == "app" else ""
+            selected = f"""SELECT n.* FROM ({table}) n WHERE NOT EXISTS (
                 SELECT 1 FROM legacy_traffic l WHERE l.kind=n.kind
-                AND (l.hour=n.hour OR (l.hour=substr(n.hour,1,10)||'T00'
+                AND ((l.hour=n.hour{match_source}) OR (l.hour=substr(n.hour,1,10)||'T00'
                 AND substr(n.hour,1,10)<(SELECT substr(MAX(hour),1,10) FROM legacy_traffic WHERE kind=n.kind)
                 AND NOT EXISTS (SELECT 1 FROM legacy_traffic d WHERE d.kind=n.kind
-                    AND d.hour>l.hour AND d.hour<substr(n.hour,1,10)||'U'))))""")
+                    AND d.hour>l.hour AND d.hour<substr(n.hour,1,10)||'U'))))"""
+            if previous_app:
+                # The older file holds hourly measurements, including the
+                # partial cutover hour. Do not add a second counter to that hour.
+                earlier_apps = "previous_app_hours"
+                db.execute("CREATE TEMP VIEW previous_app_hours AS " + table)
+            elif effective_kind == "app" and earlier_apps:
+                selected += """ AND NOT EXISTS (SELECT 1 FROM previous_app_hours p
+                    WHERE p.hour=n.hour AND p.kind=n.kind AND p.source=n.source)"""
+            origin = "previous_app" if previous_app else "native"
+            parts.append(f"SELECT *, '{origin}' AS origin FROM ({selected})")
         except sqlite3.Error:
             continue
     if not imported and len(parts) == 1:
@@ -165,6 +187,14 @@ def report(path, day, period, kind, source="", page=1, *, overlays=None):
                 GROUP BY bucket ORDER BY bucket
             """, (PERIODS[period], *where, source, source))]
             result["status"] = "reported"
+            if kind == "app" and overlays is not None:
+                result["app_history_sources"] = {row["origin"]: {
+                    "rx": row["rx"], "tx": row["tx"], "hours": row["hours"]}
+                    for row in db.execute("""
+                        SELECT origin, SUM(rx) AS rx, SUM(tx) AS tx, COUNT(DISTINCT hour) AS hours
+                        FROM report_traffic WHERE hour >= ? AND hour < ? AND kind = ?
+                        AND (? = '' OR source = ?) GROUP BY origin
+                    """, (*where, source, source))}
             if kind == "peer":
                 add_ipinfo(db, result["rows"], "source")
             if kind != "host" and (kind != "app" or not source):

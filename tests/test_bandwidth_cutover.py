@@ -144,6 +144,81 @@ class CutoverTests(unittest.TestCase):
             server.server_close()
             thread.join(3)
 
+    def test_upgrade_preserves_previous_app_history_without_mixing_counters(self):
+        root = self.root
+        previous = root / "app-traffic.sqlite3"
+        new = root / "app-traffic-docker.sqlite3"
+        with closing(sqlite3.connect(previous)) as db, db:
+            NativeTrafficHistory(previous, "app").prepare(db)
+            db.executemany("INSERT INTO bandwidth_traffic VALUES (?,?,?,?,?,?)", [
+                ("2026-12-22T00", "app", "app_example", "Example", 999, 999),
+                ("2026-12-23T00", "app", "addon_example", "Example", 600, 30),
+                ("2026-12-23T01", "app", "example", "Example", 400, 20),
+            ])
+        original = previous.read_bytes()
+        imported_original = self.imported.read_bytes()
+
+        class UpgradeHandler(Handler):
+            ipinfo = IPInfo(root / "ipinfo-upgrade.sqlite")
+            migration_store = MigrationStore(root)
+            previous_app_traffic = previous
+            app_traffic = AppTraffic(new)
+
+            def setup(self):
+                super().setup()
+                self.client_address = ("172.30.32.2", self.client_address[1])
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), UpgradeHandler)
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=10)
+        def get(period="day", mode="auto"):
+            connection.request("GET", f"/api/bandwidth/report?kind=app&date=2026-12-23&period={period}&mode={mode}")
+            response = connection.getresponse()
+            self.assertEqual(response.status, 200)
+            return json.loads(response.read())
+        try:
+            with patch.dict("os.environ", {"CONTROL_CENTER_IMPORTED_HISTORY_PATH": str(self.imported)}):
+                # Before the new collector writes any delta, preserve the
+                # pre-upgrade hours in the automatic report.
+                first = get()
+                self.assertTrue(first["combined"])
+                self.assertEqual(first["app_history_sources"]["previous_app"]["rx"], 1000)
+                self.assertEqual(sum(row["rx"] for row in first["buckets"]), 1000)
+                self.assertEqual(first["collector"]["status"], "starting")
+                self.assertFalse(new.exists())
+                # The month includes both stores but excludes the overlapping
+                # old app hour, even when its slug has a different prefix.
+                month = get("month")
+                self.assertTrue(month["combined"])
+                self.assertEqual(month["app_history_sources"]["previous_app"]["rx"], 1000)
+                self.assertEqual(sum(row["rx"] for row in month["buckets"]), 1150)
+                with closing(sqlite3.connect(new)) as db, db:
+                    NativeTrafficHistory(new, "app").prepare(db)
+                    db.executemany("INSERT INTO bandwidth_traffic VALUES (?,?,?,?,?,?)", [
+                        ("2026-12-23T00", "app", "example", "Example", 777, 7),
+                        ("2026-12-23T00", "app", "other", "Other app", 30, 3),
+                        ("2026-12-23T12", "app", "example", "Example", 20, 2),
+                    ])
+                current = get()
+                self.assertFalse(current.get("unverified", False))
+                self.assertEqual(sum(row["rx"] for row in current["buckets"]), 1050)
+                self.assertEqual(current["app_history_sources"]["previous_app"]["rx"], 1000)
+                self.assertEqual(current["app_history_sources"]["native"]["rx"], 50)
+                self.assertEqual({row["source"]: row["rx"] for row in current["rows"]},
+                                 {"example": 1020, "other": 30})
+                for period in ("week", "month", "year"):
+                    self.assertEqual(sum(row["rx"] for row in get(period)["buckets"]),
+                                     1150 if period == "week" else 1200)
+                self.assertEqual(sum(row["rx"] for row in get(mode="unverified")["buckets"]), 1000)
+            self.assertEqual(previous.read_bytes(), original)
+            self.assertEqual(self.imported.read_bytes(), imported_original)
+        finally:
+            connection.close()
+            server.shutdown()
+            server.server_close()
+            thread.join(3)
+
     def test_interface_reset_does_not_discard_other_interface(self):
         history = AppTraffic(self.native)
         at = datetime(2026, 12, 22, 1, tzinfo=timezone.utc)
