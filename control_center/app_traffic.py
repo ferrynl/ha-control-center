@@ -80,12 +80,19 @@ class AppTraffic(NativeTrafficHistory):
             except (OSError, sqlite3.Error):
                 self.collector = {"status": "storage_error"}
                 return
-            self.collector = {"status": "docker", "sampled": len(rows), **counts}
+            self.collector = {"status": "docker" if rows else "docker_no_samples",
+                              "sampled": len({row[0] for row in rows}), **counts}
+            failures = worker.get("failures")
+            if isinstance(failures, list):
+                self.collector["failures"] = [f for f in failures[:10] if isinstance(f, str) and re.fullmatch(r"[a-z0-9_]{1,64}", f)]
             return
 
         # Legacy HA Bandwidth used Docker network-interface counters exclusively.
         # Supervisor stats may represent shared namespaces and cannot be substituted.
         self.collector = {"status": "docker_unavailable" if worker else "worker_missing"}
+        reason = worker.get("reason") if worker else None
+        if isinstance(reason, str) and re.fullmatch(r"[a-z0-9_]{1,64}", reason):
+            self.collector["reason"] = reason
 
     def report(self, day, period, source="", page=1):
         return {**super().report(day, period, source, page), "collector": self.collector}

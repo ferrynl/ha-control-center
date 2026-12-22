@@ -305,14 +305,13 @@ with sync_playwright() as p:
         with page.expect_download() as download:
             bandwidth.get_by_role("button", name="Exporteren als CSV").click()
         assert download.value.path().read_text().splitlines()[-1] == f"{date.today()}T02,0,128"
-        bandwidth.get_by_label("Gegevensbron").select_option("live")
+        assert bandwidth.get_by_label("Gegevensbron").count() == 0
         bandwidth.get_by_role("button", name="Apps", exact=True).click()
         bandwidth.get_by_role("button", name="Example app", exact=True).click()
         bandwidth.get_by_role("heading", name="Example app").wait_for()
         bandwidth.get_by_role("button", name="IP-info opvragen voor 8.8.8.8").click()
         bandwidth.get_by_role("cell", name="AS15169 · Google LLC · google.com").wait_for()
-        bandwidth.get_by_label("Gegevensbron").select_option("import")
-        bandwidth.get_by_role("status").get_by_text("Geïmporteerde historie", exact=False).wait_for()
+        bandwidth.get_by_role("status").get_by_text("Apps · historie en nieuwe metingen", exact=False).wait_for()
         bandwidth.get_by_role("button", name="Meer bestemmingen").click()
         bandwidth.get_by_role("cell", name="second.example").wait_for()
         bandwidth.get_by_role("button", name="Terug naar alle apps").click()
@@ -322,7 +321,6 @@ with sync_playwright() as p:
         bandwidth.get_by_role("button", name="Week", exact=True).and_(bandwidth.locator("[aria-pressed=true]")).wait_for()
         bandwidth.get_by_role("img", name="Verkeer over tijd").wait_for()
         page.native_wan_enabled = True
-        bandwidth.get_by_label("Gegevensbron").select_option("auto")
         bandwidth.get_by_role("button", name="OpenWrt WAN", exact=True).click()
         bandwidth.get_by_text("OpenWrt WAN · historie en nieuwe metingen", exact=False).wait_for()
         bandwidth.get_by_role("img", name="Verkeer over tijd").wait_for()
@@ -478,6 +476,8 @@ with sync_playwright() as p:
                 row["lookup_ip"] = "8.8.8.8"
             request.fulfill(json={"status": "reported", "combined": True, "start": chosen, "end": chosen,
                                   "first": "2026-12-01T00", "rows": [row],
+                                  "estimated_host_hours": 7 if kind == "host" else 0,
+                                  "server_context": {"rx": 4000, "tx": 2680000000, "estimated_hours": 7} if kind == "app" else None,
                                   "buckets": [{"bucket": bucket, "rx": 4000, "tx": 500}],
                                   "app_history_sources": {"previous_app": {"rx": 3000, "tx": 400, "hours": 1},
                                                           "native": {"rx": 1000, "tx": 100, "hours": 1}} if kind == "app" else {}})
@@ -489,6 +489,8 @@ with sync_playwright() as p:
     card = page.locator(".dashboard-traffic")
     card.get_by_text("Server · historie en nieuwe metingen", exact=False).wait_for()
     card.get_by_role("img", name="Verkeer over tijd").wait_for()
+    assert "7 ontbrekende serveruren" in card.get_by_role("status").inner_text()
+    assert card.get_by_label("Gegevensbron").count() == 0
     initial_date = card.get_by_label("Datum", exact=True).input_value()
     for tab, heading in [("Apps", "Verkeer per app"), ("IP-adressen", "Verkeer per IP-adres"),
                          ("Apparaten", "Verkeer per apparaat")]:
@@ -497,7 +499,8 @@ with sync_playwright() as p:
         assert card.get_by_label("Datum", exact=True).input_value() == initial_date
         assert "historie en nieuwe metingen" in card.get_by_role("status").inner_text()
         if tab == "Apps":
-            assert card.get_by_label("Gegevensbron").input_value() == "auto"
+            assert card.get_by_label("Gegevensbron").count() == 0
+            card.get_by_role("heading", name="Serververkeer in dezelfde periode").wait_for()
             assert "Inclusief eerdere appmetingen (onbevestigd)" in card.get_by_role("status").inner_text()
             card.get_by_role("img", name="Verkeer over tijd").wait_for()
         if tab == "IP-adressen":

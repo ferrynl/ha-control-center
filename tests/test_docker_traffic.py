@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from control_center.app_traffic import AppTraffic
-from control_center.docker_traffic import collect
+from control_center.docker_traffic import collect, DockerHTTPError, read_container
 
 
 class DockerTrafficTests(unittest.TestCase):
@@ -47,3 +47,30 @@ class DockerTrafficTests(unittest.TestCase):
             report = history.report(datetime.fromtimestamp(first).date(), "day")
             self.assertEqual(report["collector"]["shared"], 1)
             self.assertEqual(report["rows"], [{"source": "example", "label": "Example", "rx": 105, "tx": 35}])
+
+
+
+    def test_reports_denied_or_missing_socket_without_fabricating_app_bytes(self):
+        for error, reason in [(PermissionError(), "socket_permission_denied"), (FileNotFoundError(), "socket_missing")]:
+            def request(path):
+                raise error
+            with ThreadPoolExecutor() as pool, TemporaryDirectory() as work:
+                data = collect(pool, request)
+                self.assertEqual(data["reason"], reason)
+                history = AppTraffic(Path(work) / "app.sqlite")
+                with patch("control_center.app_traffic.snapshot", return_value=data):
+                    history.collect(pool)
+                self.assertEqual(history.collector["reason"], reason)
+                self.assertFalse(history.path.exists())
+
+    def test_falls_back_to_standard_nonstreaming_stats(self):
+        def request(path):
+            if path.endswith("/json"):
+                return {"State": {"Running": True, "StartedAt": "started"}}
+            if path.endswith("one-shot=true"):
+                raise DockerHTTPError(400)
+            self.assertTrue(path.endswith("stats?stream=false"))
+            return {"networks": {"eth0": {"rx_bytes": 100, "tx_bytes": 20}}}
+        status, rows = read_container("a"*64, "app", request)
+        self.assertEqual(status, "sampled")
+        self.assertEqual(rows[0][2:4], [100, 20])

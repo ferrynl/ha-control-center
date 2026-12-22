@@ -526,13 +526,22 @@ class Handler(BaseHTTPRequestHandler):
                 elif source_mode == "auto":
                     host = trusted_history(EMBEDDED_SHARE, "host.sqlite3") or trusted_history(SHARE, "host.sqlite3")
                     peer = trusted_history(EMBEDDED_SHARE, DATABASE) or trusted_history(SHARE, DATABASE)
-                    overlays = [(host, "host"), (peer, "peer"), (self.previous_app_traffic, "previous_app"),
+                    overlays = [(host, "host"), (peer, "peer_host"), (peer, "peer"), (self.previous_app_traffic, "previous_app"),
                                 (self.app_traffic.path, "app"),
                                 (self.device_traffic.path, "device"), (self.wan_history.path, "openwrt")]
                     result = bandwidth_report(database, day, period, "openwrt" if view == "wan" else view,
                                               source, page, overlays=overlays)
                     if view == "app":
                         result["collector"] = self.app_traffic.collector
+                        # Context only: app counters include internal traffic and
+                        # cannot be subtracted from host traffic or assigned to an app.
+                        host_report = bandwidth_report(database, day, period, "host", overlays=overlays)
+                        if host_report.get("buckets"):
+                            result["server_context"] = {
+                                "rx": sum(row["rx"] for row in host_report["buckets"]),
+                                "tx": sum(row["tx"] for row in host_report["buckets"]),
+                                "estimated_hours": host_report.get("estimated_host_hours", 0),
+                            }
                     if view == "wan":
                         result["native_wan"] = True
                         result["collector_active"] = self.router.snapshot["status"] == "reported"

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## [1.0.10](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.10)
+
+- Recover missing host hours using locally observed IP traffic, labelled as an estimate; avoid overlap with imported or direct interface measurements and keep WAN separate. (#148)
+- Use one automatic report on Home and Bandwidth; remove the manual data-origin selector. Preserve existing source stores and IP lookup. (#148)
+- Show total server context separately from incomplete per-app data; expose safe Docker error categories and retry standard non-streaming stats when one-shot stats are unsupported. No historical app attribution is invented. (#148)
+- Add upgrade regression coverage for overnight backup traffic, the cutover hour, period totals and unchanged stored databases. (#148)
+
 ## [1.0.9](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.9)
 
 - Include pre-upgrade app measurements in the automatic report alongside imported and current Docker history. Prefer imported data, then saved app hours, and use current Docker measurements for remaining app hours without double counting. Keep earlier estimates labeled and all original stores unchanged. (#146)

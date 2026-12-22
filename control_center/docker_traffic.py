@@ -21,9 +21,32 @@ CONTAINER_ID = re.compile(r"[0-9a-f]{64}")
 DOCKER_ERRORS = (OSError, ValueError, http.client.HTTPException, RecursionError)
 
 
+class DockerHTTPError(OSError):
+    def __init__(self, status):
+        super().__init__("Docker traffic request failed")
+        self.status = status
+
+
+def error_reason(error):
+    # Fixed categories only: never disclose a socket path, response body or credentials.
+    if isinstance(error, DockerHTTPError):
+        return "docker_http_" + str(error.status)
+    if isinstance(error, FileNotFoundError):
+        return "socket_missing"
+    if isinstance(error, PermissionError):
+        return "socket_permission_denied"
+    if isinstance(error, TimeoutError):
+        return "docker_timeout"
+    if isinstance(error, ConnectionError):
+        return "docker_connection_failed"
+    if isinstance(error, ValueError):
+        return "invalid_docker_response"
+    return "docker_request_failed"
+
+
 def docker_get(path):
     if path != CONTAINERS and not re.fullmatch(
-        r"/containers/[0-9a-f]{64}/(?:json|stats\?stream=false&one-shot=true)", path
+        r"/containers/[0-9a-f]{64}/(?:json|stats\?stream=false(?:&one-shot=true)?)", path
     ):
         raise ValueError("Unsupported Docker traffic endpoint")
     connection = DockerConnection()
@@ -31,7 +54,7 @@ def docker_get(path):
         connection.request("GET", path)
         response = connection.getresponse()
         if response.status != 200:
-            raise OSError("Docker traffic request failed")
+            raise DockerHTTPError(response.status)
         raw = response.read(2_097_153)
         if len(raw) > 2_097_152:
             raise ValueError("Docker traffic response exceeds limit")
@@ -55,7 +78,12 @@ def read_container(container_id, slug, request):
         config = metadata.get("Config")
         labels = config.get("Labels") if isinstance(config, dict) else None
         label = labels.get("io.hass.name") if isinstance(labels, dict) else None
-        stats = request(path + "/stats?stream=false&one-shot=true")
+        try:
+            stats = request(path + "/stats?stream=false&one-shot=true")
+        except DockerHTTPError as error:
+            if error.status not in (400, 404, 422):
+                raise
+            stats = request(path + "/stats?stream=false")
         networks = stats.get("networks") if isinstance(stats, dict) else None
         if not isinstance(networks, dict) or not networks:
             return "unavailable", None
@@ -79,8 +107,8 @@ def read_container(container_id, slug, request):
         ).hexdigest()
         return "sampled", ([slug, label[:120] if isinstance(label, str) and label.strip() else slug,
                            rx, tx, generation], interface_rows)
-    except DOCKER_ERRORS:
-        return "unavailable", None
+    except DOCKER_ERRORS as error:
+        return error_reason(error), None
 
 
 def collect(pool, request=docker_get):
@@ -88,8 +116,8 @@ def collect(pool, request=docker_get):
         containers = request(CONTAINERS)
         if not isinstance(containers, list):
             raise ValueError("Invalid Docker container list")
-    except DOCKER_ERRORS:
-        return {"status": "docker_unavailable", "checked_at": time.time()}
+    except DOCKER_ERRORS as error:
+        return {"status": "docker_unavailable", "reason": error_reason(error), "checked_at": time.time()}
 
     running, shared, jobs = set(), 0, []
     for container in containers[:4096]:
@@ -116,15 +144,22 @@ def collect(pool, request=docker_get):
     results = [job.result() for job in jobs]
     rows = [row[0] for _, row in results if row is not None]
     interfaces = [interface for _, row in results if row is not None for interface in row[1]]
-    return {"status": "checked", "checked_at": time.time(), "rows": rows, "interfaces": interfaces,
+    failures = sorted({status for status, row in results if row is None})
+    return {"status": "checked", "failures": failures, "checked_at": time.time(), "rows": rows, "interfaces": interfaces,
             "running": len(running), "shared": shared, "unavailable": len(results) - len(rows)}
 
 
 def run(directory=DIRECTORY):
     with ThreadPoolExecutor(max_workers=8) as pool:
+        previous = None
         while True:
             try:
-                publish_owned(directory / SNAPSHOT, collect(pool))
+                data = collect(pool)
+                current = (data.get("status"), data.get("reason"), tuple(data.get("failures", [])))
+                if current != previous:
+                    print("Docker app traffic: " + " / ".join(str(item) for item in current if item), flush=True)
+                    previous = current
+                publish_owned(directory / SNAPSHOT, data)
             except OSError:
                 print("Could not publish Docker app traffic counters.", flush=True)
             time.sleep(30)
