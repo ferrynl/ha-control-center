@@ -49,6 +49,7 @@ from .smart_snapshot import HAOS_SMART_DIRECTORY, read_snapshot
 from .storage_history import StorageHistory
 from .storage_inventory import valid_slug
 from .storage_monitor import StorageMonitor
+from .traffic_diagnostics import diagnostics as traffic_diagnostics
 
 ROOT = Path(__file__).parent
 ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
@@ -486,11 +487,30 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/network":
             body = self.encode_json({**self.network.snapshot,"preferences":preference_status(self.settings_store.read()["settings"])})
             kind = "application/json"
+        elif path == "/api/bandwidth/diagnostics.json":
+            database = os.environ.get("CONTROL_CENTER_IMPORTED_HISTORY_PATH") or self.migration_store.path("bandwidth")
+            host = trusted_history(EMBEDDED_SHARE, "host.sqlite3") or trusted_history(SHARE, "host.sqlite3")
+            peer = trusted_history(EMBEDDED_SHARE, DATABASE) or trusted_history(SHARE, DATABASE)
+            evidence = traffic_diagnostics([
+                ("Imported server", database, "host", True),
+                ("Imported apps", database, "app", True),
+                ("Previous apps", self.previous_app_traffic, "app", True),
+                ("Server", host, "host", False),
+                ("IP addresses", peer, "peer", False),
+                ("Docker apps", self.app_traffic.path, "app", False),
+                ("OpenWrt devices", self.device_traffic.path, "device", False),
+                ("OpenWrt WAN", self.wan_history.path, "openwrt", False),
+            ])
+            evidence["wan_persistence"] = self.router.snapshot.get("persistence")
+            body = self.encode_json(evidence)
+            kind = "application/json"
         elif path == "/api/bandwidth/source":
             try:
                 source = source_ingress("bandwidth", "auto", "")
             except ValueError:
-                source = None
+                source = {"status": "unavailable", "reason": "legacy_ingress_unavailable", "path": None}
+            else:
+                source = {**source, "status": "available"}
             body = self.encode_json(source)
             kind = "application/json"
         elif path == "/api/ipinfo":
@@ -609,6 +629,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", kind + "; charset=utf-8")
         if path == "/api/security/diagnostics.json":
             self.send_header("Content-Disposition", 'attachment; filename="control-center-security-diagnostics.json"')
+        elif path == "/api/bandwidth/diagnostics.json":
+            self.send_header("Content-Disposition", 'attachment; filename="control-center-traffic-diagnostics.json"')
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
