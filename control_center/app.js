@@ -548,6 +548,10 @@ async function loadBandwidth(section, {summary=false}={}) {
     if(kind==="app"&&report.app_history_sources?.previous_app){
       state.textContent+=" · Inclusief eerdere appmetingen (onbevestigd), zonder dubbele uren per app";
     }
+    if(report.import_error){
+      const warning=panel("Historie onvolledig");
+      warning.append(element("p","De geïmporteerde verkeershistorie kon niet worden gelezen. Beschikbare andere metingen worden getoond; de oorspronkelijke import is niet gewijzigd."));
+    }
     const available=report.buckets.length||report.rows.length||report.destinations.length||report.router_buckets?.length||report.modem_buckets?.length;
     if(!available){
       state.textContent=kind==="app"?
