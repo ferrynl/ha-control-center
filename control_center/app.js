@@ -2305,6 +2305,16 @@ async function loadNetwork(section){
     if(label==="OpenWrt-router"&&value?.status==="reported"){
       card.append(element("p","Cumulatieve WAN-tellers"),element("p","Download "+trafficBytes(value.rx)+" · Upload "+trafficBytes(value.tx)));
     }
+    if(label==="Modem"&&value?.sensors){
+      for(const [direction,label] of [["rx","Download"],["tx","Upload"]]){
+        const sensor=value.sensors[direction];
+        if(!sensor)continue;
+        card.append(element("p",label+" · "+sensor.entity));
+        if(sensor.reason)card.append(element("p",sensor.reason));
+        const last=Date.parse(sensor.last_success);
+        card.append(element("p",Number.isFinite(last)?"Laatste succesvolle meting "+new Date(last).toLocaleString():"Nog geen succesvolle meting"));
+      }
+    }
     if(label==="Modem"&&Object.keys(value?.sensor_errors||{}).length){
       const errors=value.sensor_errors;
       card.append(element("p",errors.rx&&errors.tx?"Beide tellers zijn niet beschikbaar.":

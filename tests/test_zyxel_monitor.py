@@ -42,3 +42,33 @@ class SensorModemTests(unittest.TestCase):
             "control_center.zyxel_modem.supervisor_get", return_value=None,
         ), self.assertRaisesRegex(ValueError, "geen geldige status"):
             read_counter("sensor.modem_rx")
+
+
+    def test_sensor_diagnostics_preserve_last_success_independently_on_failure(self):
+        modem = SensorModem({"modem_download_entity": "sensor.modem_rx",
+                             "modem_upload_entity": "sensor.modem_tx"})
+        with patch("control_center.zyxel_monitor.read_counter", side_effect=[
+            0, 100, 25, ValueError("Sensor unavailable"), ValueError("No API"), 150,
+        ]):
+            first = modem.sample()
+            second = modem.sample()
+            third = modem.sample()
+        self.assertEqual(first["sensors"]["rx"]["status"], "reported")
+        self.assertEqual(first["interfaces"][0]["rx"], 0)
+        self.assertEqual(second["sensors"]["tx"]["last_success"], first["sensors"]["tx"]["last_success"])
+        self.assertEqual(second["sensors"]["tx"]["reason"], "Sensor unavailable")
+        self.assertEqual(second["sensors"]["tx"]["entity"], "sensor.modem_tx")
+        self.assertIsNone(second["interfaces"][0]["tx"])
+        self.assertEqual(third["sensors"]["tx"]["status"], "reported")
+        self.assertIsNone(third["sensors"]["tx"]["reason"])
+        self.assertEqual(third["sensors"]["rx"]["last_success"], second["sensors"]["rx"]["last_success"])
+
+    def test_first_failure_has_no_success_timestamp(self):
+        modem = SensorModem({"modem_download_entity": "sensor.modem_rx",
+                             "modem_upload_entity": "sensor.modem_tx"})
+        with patch("control_center.zyxel_monitor.read_counter", side_effect=ValueError("Unavailable")):
+            result = modem.sample()
+        self.assertEqual(result["status"], "unavailable")
+        self.assertEqual(result["interfaces"], [])
+        self.assertIsNone(result["sensors"]["rx"]["last_success"])
+        self.assertIsNone(result["sensors"]["tx"]["last_success"])
