@@ -160,6 +160,15 @@ def report(path, day, period, kind, source="", page=1, *, overlays=None):
     }
     if not path and not overlays:
         return result
+
+    def without_import(reason):
+        # Only automatic mode may fall back to the remaining read-only sources.
+        # Keep the original file untouched and report explicitly that history is incomplete.
+        if overlays is None:
+            return {**result, "import_error": reason}
+        fallback = report(None, day, period, kind, source, page, overlays=overlays)
+        return {**fallback, "import_error": reason}
+
     begin, end = start.isoformat(), stop.isoformat()
     where = (begin, end, kind)
     try:
@@ -169,8 +178,11 @@ def report(path, day, period, kind, source="", page=1, *, overlays=None):
             db.execute("PRAGMA trusted_schema = OFF")
             deadline = monotonic() + 3
             db.set_progress_handler(lambda: monotonic() >= deadline, 2000)
-            if imported and db.execute("PRAGMA user_version").fetchone() != (FORMAT_VERSION,):
-                return result
+            if imported:
+                if db.execute("PRAGMA user_version").fetchone() != (FORMAT_VERSION,):
+                    return without_import("invalid_format")
+                # Validate the expected table/columns before deriving the combined view.
+                db.execute("SELECT hour,kind,source,label,rx,tx FROM bandwidth_traffic LIMIT 0")
             if overlays is not None:
                 if not create_combined_view(db, imported, overlays, kind):
                     return result
@@ -254,5 +266,9 @@ def report(path, day, period, kind, source="", page=1, *, overlays=None):
             add_ipinfo(db, result["destinations"], "ip")
     except (OSError, sqlite3.Error):
         # Destination queries may time out on large imports; keep available period totals.
+        # If the read failed before any period results, prefer available native data
+        # rather than returning an apparently empty timeline.
+        if path and not any(result.get(key) for key in ("buckets", "rows", "router_buckets", "modem_buckets")):
+            return without_import("read_error")
         return result
     return result

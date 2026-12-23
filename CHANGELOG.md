@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve available native traffic if imported history is unreadable or has an invalid format; show an explicit partial-history warning without modifying the original backup. (#130, #131, #148)
+
 - Add read-only aggregate traffic history diagnostics, stale-hour and storage error visibility, and a downloadable ingress-only JSON report. Return explicit legacy ingress availability instead of null. (#131, #135)
 
 ## [1.0.10](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.10)
