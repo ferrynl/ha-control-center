@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Distinguish OpenWrt RPC and Bandwidth Monitor access/method errors, refresh the device session once, reject malformed samples without overwriting history, and show independent device collection diagnostics. (#132, #133, #135)
+
 - Preserve available native traffic if imported history is unreadable or has an invalid format; show an explicit partial-history warning without modifying the original backup. (#130, #131, #148)
 
 - Add read-only aggregate traffic history diagnostics, stale-hour and storage error visibility, and a downloadable ingress-only JSON report. Return explicit legacy ingress availability instead of null. (#131, #135)

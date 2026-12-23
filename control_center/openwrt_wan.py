@@ -35,6 +35,8 @@ def request_stage(target, method):
         return "wan_interface"
     if target == "network.device":
         return "wan_device"
+    if (target, method) == ("luci-rpc", "getHostHints"):
+        return "host_hints"
     return "request"
 
 
@@ -90,6 +92,12 @@ class OpenWrt:
             raise AccessDenied(stage, "jsonrpc", rpc_code)
         if ubus_code == 6:
             raise AccessDenied(stage, "ubus", ubus_code)
+        if rpc_code == -32601:
+            raise RouterRequestError(stage, "method_missing", "jsonrpc", rpc_code)
+        if ubus_code in (3, 4):
+            raise RouterRequestError(stage, "method_missing", "ubus", ubus_code)
+        if ubus_code == 8:
+            raise RouterRequestError(stage, "timeout", "ubus", ubus_code)
         if type(rpc_code) is int:
             raise RouterRequestError(stage, "invalid_response", "jsonrpc", rpc_code)
         if not isinstance(result, list) or len(result) < 2 or ubus_code != 0 or not isinstance(result[1], dict):

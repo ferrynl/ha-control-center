@@ -68,6 +68,7 @@ class RouterMonitor:
         self.device_history = device_history
         self.hosts = {}
         self.device_status = "not_configured"
+        self.device_diagnostics = {"status": "not_configured"}
         self.snapshot = {"status": "not_configured"}
 
     def run(self, stop):
@@ -84,12 +85,14 @@ class RouterMonitor:
                     client = previous = None
                     self.snapshot = {"status": "not_configured"}
                     self.device_status = "not_configured"
+                    self.device_diagnostics = {"status": "not_configured"}
                     self.hosts = {}
                     wan_failure = devices_failure = None
                 else:
                     if client is None or config != previous:
                         client = OpenWrt(config)
                         previous = config
+                        self.device_diagnostics = {"status": "not_configured"}
                         wan_failure = devices_failure = None
                     self.snapshot = sample(client, self.history)
                     failure = None
@@ -105,29 +108,43 @@ class RouterMonitor:
                         failure = ("history", "history_write", "-", None)
                     wan_failure = report_failure(wan_failure, "WAN", failure)
                     if self.device_history is not None:
+                        checked_at = datetime.now(timezone.utc).isoformat()
+                        prior = self.device_diagnostics
+                        diagnostics = {"checked_at": checked_at, "last_success": prior.get("last_success"),
+                                       "last_recorded": prior.get("last_recorded"), "period": prior.get("period")}
                         try:
                             url, period, readings = device_readings(client)
                             identity = hashlib.sha256(f"{url}/{period}".encode()).hexdigest()
                             self.device_history.record(datetime.now().astimezone(), readings, identity)
                             self.device_status = "reported" if readings else "no_devices"
+                            diagnostics.update(status=self.device_status, last_success=checked_at, period=period,
+                                               device_count=len(readings))
+                            if readings:
+                                diagnostics["last_recorded"] = checked_at
                             devices_failure = report_failure(devices_failure, "apparaten", None)
                         except RouterRequestError as error:
                             self.device_status = "unavailable"
+                            diagnostics.update(status=self.device_status, reason=error.reason,
+                                               access_stage=error.stage, protocol=error.protocol, code=error.code)
                             devices_failure = report_failure(
                                 devices_failure, "apparaten",
                                 (error.stage, error.reason, error.protocol, error.code),
                             )
                         except (OSError, ValueError, TypeError, AttributeError, RecursionError, sqlite3.Error) as error:
                             self.device_status = "unavailable"
-                            reason = "history_write" if isinstance(error, sqlite3.Error) else "invalid_response"
+                            reason = "history_write" if isinstance(error, (sqlite3.Error, OSError)) else "invalid_response"
+                            diagnostics.update(status=self.device_status, reason=reason, access_stage="bandwidth_monitor")
                             devices_failure = report_failure(
                                 devices_failure, "apparaten", ("bandwidth_monitor", reason, "-", None),
                             )
+                        self.device_diagnostics = diagnostics
+                    self.snapshot = {**self.snapshot, "device_diagnostics": self.device_diagnostics}
                     self.hosts = getattr(client, "hosts", {})
             except (OSError, ValueError, TypeError, RecursionError):
                 client = previous = None
                 self.snapshot = {"status": "invalid_configuration"}
                 self.device_status = "invalid_configuration"
+                self.device_diagnostics = {"status": "invalid_configuration"}
                 wan_failure = report_failure(
                     wan_failure, "WAN", ("configuration", "invalid_configuration", "-", None),
                 )
