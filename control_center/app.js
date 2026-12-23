@@ -2298,9 +2298,28 @@ async function loadNetwork(section){
         invalid_session:"OpenWrt geeft geen bruikbare sessie terug.",
         interface_down:"De ingestelde WAN-interface is niet actief.",
         invalid_counters:"De WAN-interface levert geen bruikbare tellers.",
+        method_missing:"De gevraagde OpenWrt RPC-methode is niet beschikbaar.",
         invalid_response:"WAN-tellers konden niet worden gelezen."
       }[value.reason]||""));
       card.append(networkLink("OpenWrt-instellingen","network-settings"));
+    }
+    if(label==="OpenWrt-router"&&value?.device_diagnostics){
+      const d=value.device_diagnostics;
+      const descriptions={reported:"Apparaattellers beschikbaar",no_devices:"Geen apparaattellers ontvangen",
+        not_configured:"Apparaatmeting niet ingesteld",invalid_configuration:"Configuratie ongeldig"};
+      card.append(element("p","Bandwidth Monitor: "+(descriptions[d.status]||"Apparaatmeting niet beschikbaar")));
+      if(d.reason)card.append(element("p",({
+        access_denied:"Toegang tot de Bandwidth Monitor geweigerd. Controleer het routeraccount en de leesrechten.",
+        method_missing:"De Bandwidth Monitor-aanroep ontbreekt. Controleer de LuCI-pakketten.",
+        no_period:"Geen boekhoudperiode gevonden. Controleer nlbwmon.",
+        invalid_counters:"Ongeldige of onvolledige apparaattellers; nieuwe opslag overgeslagen.",
+        history_write:"Apparaatverkeer kon niet worden opgeslagen.",
+        timeout:"Bandwidth Monitor reageert niet.",
+        invalid_response:"Ongeldig antwoord van Bandwidth Monitor."
+      }[d.reason]||"Bandwidth Monitor-fout")+(d.access_stage?" ("+d.access_stage+")":"")));
+      const last=Date.parse(d.last_recorded);
+      card.append(element("p",Number.isFinite(last)?"Laatste opgeslagen apparaatsample "+new Date(last).toLocaleString():"Nog geen apparaatsample opgeslagen in deze monitorsessie"));
+      if(d.period)card.append(element("p","Boekhoudperiode: "+d.period));
     }
     if(label==="OpenWrt-router"&&value?.status==="reported"){
       card.append(element("p","Cumulatieve WAN-tellers"),element("p","Download "+trafficBytes(value.rx)+" · Upload "+trafficBytes(value.tx)));

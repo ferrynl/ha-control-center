@@ -6,7 +6,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request
 
-from .openwrt_wan import MAC, RouterRequestError, ubus_url
+from .openwrt_wan import MAC, AccessDenied, RouterRequestError, ubus_url
 from .storage import size
 
 MAX_RESPONSE = 4 * 1024 * 1024
@@ -31,6 +31,10 @@ def query_bandwidth(opener, url, session, command):
             raise ValueError
         result = json.loads(raw)
     except HTTPError as error:
+        if error.code in (401, 403):
+            raise AccessDenied(stage, "http", error.code) from None
+        if error.code in (404, 405):
+            raise RouterRequestError(stage, "method_missing", "http", error.code) from None
         raise RouterRequestError(stage, "http_error", "http", error.code) from None
     except OSError:
         raise RouterRequestError(stage, "timeout", "transport") from None
@@ -45,15 +49,18 @@ def device_counters(report, hints):
     columns, rows = report.get("columns"), report.get("data")
     if not isinstance(columns, list) or not isinstance(rows, list) or len(rows) > 16_384:
         raise ValueError("Invalid OpenWrt device table")
-    indices = [columns.index(key) for key in ("mac", "ip", "rx_bytes", "tx_bytes")]
+    required = ("mac", "ip", "rx_bytes", "tx_bytes")
+    if any(columns.count(key) != 1 for key in required):
+        raise ValueError("Invalid OpenWrt device columns")
+    indices = [columns.index(key) for key in required]
     devices = {}
     for row in rows:
         if not isinstance(row, list) or len(row) <= max(indices):
-            continue
+            raise ValueError("Incomplete OpenWrt device row")
         mac, ip, download, upload = (row[index] for index in indices)
         rx, tx = size(download), size(upload)
         if rx is None or tx is None:
-            continue
+            raise ValueError("Invalid OpenWrt device counters")
         try:
             address = ipaddress.ip_address(ip) if isinstance(ip, str) else None
         except ValueError:
@@ -73,8 +80,9 @@ def device_counters(report, hints):
     for source, (rx, tx) in devices.items():
         hint = hints.get(source)
         name = hint.get("name") if isinstance(hint, dict) else None
-        if size(rx) is not None and size(tx) is not None:
-            yield source, name.strip()[:120] if isinstance(name, str) and name.strip() else source, rx, tx
+        if size(rx) is None or size(tx) is None:
+            raise ValueError("OpenWrt device counter overflow")
+        yield source, name.strip()[:120] if isinstance(name, str) and name.strip() else source, rx, tx
 
 
 def device_readings(client):
@@ -88,12 +96,31 @@ def device_readings(client):
     except (OSError, ValueError):
         hosts = {}
     client.hosts = hosts_by_ip(hosts, client.settings["openwrt_url"])
-    periods = query_bandwidth(client.opener, url, client.session, PERIODS_COMMAND).get("periods")
-    if not isinstance(periods, list) or not periods or len(periods) > 400:
-        raise ValueError("No OpenWrt accounting period")
-    period = max(date.fromisoformat(item).isoformat() for item in periods if isinstance(item, str))
-    report = query_bandwidth(client.opener, url, client.session, COUNTERS_COMMAND)
-    return url, period, list(device_counters(report, {key.lower(): value for key, value in hosts.items()}))
+    def collect():
+        periods = query_bandwidth(client.opener, url, client.session, PERIODS_COMMAND).get("periods")
+        if not isinstance(periods, list) or len(periods) > 400:
+            raise RouterRequestError("bandwidth_periods", "invalid_response", "json")
+        if not periods:
+            raise RouterRequestError("bandwidth_periods", "no_period", "json")
+        try:
+            if any(not isinstance(item, str) or date.fromisoformat(item).isoformat() != item for item in periods):
+                raise ValueError
+            period = max(periods)
+        except ValueError:
+            raise RouterRequestError("bandwidth_periods", "invalid_response", "json") from None
+        report = query_bandwidth(client.opener, url, client.session, COUNTERS_COMMAND)
+        try:
+            readings = list(device_counters(report, {key.lower(): value for key, value in hosts.items()}))
+        except (ValueError, TypeError):
+            raise RouterRequestError("bandwidth_counters", "invalid_counters", "json") from None
+        return url, period, readings
+
+    try:
+        return collect()
+    except AccessDenied:
+        # Retry once with a fresh session; persistent ACL failures remain explicit.
+        client.login(url)
+        return collect()
 
 
 
