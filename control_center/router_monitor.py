@@ -22,23 +22,28 @@ def sample(client, history=None):
     try:
         generation,_,source,_,rx,tx=client.reading()
         now = datetime.now(timezone.utc)
+        persistence = "not_configured"
         if history is not None:
             identity = hashlib.sha256(repr((source, client.device, generation)).encode()).hexdigest()
             try:
                 history.record(now.timestamp(), identity, client.uptime, rx, tx)
-            except sqlite3.Error:
-                # A history write failure does not invalidate the current counters.
-                pass
-        return {"status":"reported","rx":rx,"tx":tx,"checked_at":now.isoformat(),"scope":"Cumulative WAN device counters, not daily totals"}
+                persistence = "recorded"
+            except (OSError, sqlite3.Error):
+                # Live counters are valid, but history must not appear healthy.
+                persistence = "storage_error"
+        return {"status":"reported","rx":rx,"tx":tx,"checked_at":now.isoformat(),
+                "persistence":persistence,"scope":"Cumulative WAN device counters, not daily totals"}
     except RouterRequestError as error:
         return {"status": "unavailable", "rx": None, "tx": None,
                 "reason": error.reason, "access_stage": error.stage,
-                "protocol": error.protocol, "code": error.code}
+                "protocol": error.protocol, "code": error.code,
+                "checked_at": datetime.now(timezone.utc).isoformat()}
     except OSError:
         reason = "timeout"
     except (ValueError, TypeError, AttributeError, RecursionError):
         reason = "invalid_response"
-    return {"status": "unavailable", "rx": None, "tx": None, "reason": reason}
+    return {"status": "unavailable", "rx": None, "tx": None, "reason": reason,
+            "checked_at": datetime.now(timezone.utc).isoformat()}
 
 def report_failure(previous, stream, failure):
     if failure == previous:
@@ -96,6 +101,8 @@ class RouterMonitor:
                             self.snapshot.get("code"),
                         )
                         client.session = ""
+                    elif self.snapshot.get("persistence") == "storage_error":
+                        failure = ("history", "history_write", "-", None)
                     wan_failure = report_failure(wan_failure, "WAN", failure)
                     if self.device_history is not None:
                         try:

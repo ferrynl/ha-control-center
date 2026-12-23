@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add read-only aggregate traffic history diagnostics, stale-hour and storage error visibility, and a downloadable ingress-only JSON report. Return explicit legacy ingress availability instead of null. (#131, #135)
+
 ## [1.0.10](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.10)
 
 - Recover missing host hours using locally observed IP traffic, labelled as an estimate; avoid overlap with imported or direct interface measurements and keep WAN separate. (#148)

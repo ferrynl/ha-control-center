@@ -2412,6 +2412,21 @@ async function loadIncidents(section){
   if(!section.isConnected)return;
   section.append(element("h2","Current collector diagnostics"),element("p","Collector status and observed changes."));
   if(!data){section.append(element("p","Diagnostics unavailable."));return;}
+  const traffic=await getJSON("api/bandwidth/diagnostics.json").catch(()=>null);
+  if(!section.isConnected)return;
+  section.append(element("h3","Verkeershistorie en opslag"));
+  if(traffic){
+    const history=makeTable(["Meetpunt","Opslagstatus","Laatste opgeslagen uur","Rijen vandaag","Uren vandaag"]);
+    const labels={recent:"Recent",archived:"Historie",stale:"Verouderd",empty:"Nog geen metingen",
+      missing:"Ontbreekt",read_error:"Leesfout",invalid_format:"Onbekend formaat",invalid_time:"Ongeldige tijd"};
+    for(const row of traffic.entries||[])addRow(history.rows,[row.source,labels[row.status]||statusText(row.status),
+      row.last_hour||"—",String(row.rows_today??"—"),String(row.hours_today??"—")]);
+    if(traffic.wan_persistence==="storage_error")section.append(element("p","OpenWrt is bereikbaar, maar verkeer opslaan is mislukt."));
+    const download=element("a","Diagnostiek downloaden (JSON)");
+    download.href="api/bandwidth/diagnostics.json";
+    section.append(history.wrapper,download);
+  }else section.append(element("p","Verkeersdiagnostiek niet beschikbaar."));
+
   if(data.bandwidth_import_active&&data.entries.some(row=>
     ["Bandwidth","Network"].includes(row.source)&&row.status==="unavailable")){
     section.append(element("p","De geïmporteerde verkeershistorie is actief. Live HA Bandwidth-sensoren leveren momenteel geen metingen."),
