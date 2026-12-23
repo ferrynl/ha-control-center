@@ -364,7 +364,7 @@ class Handler(BaseHTTPRequestHandler):
             body = self.encode_json({
                 "entries": self.monitor_history.current(),
                 "history": self.monitor_history.read("incident:*", RETENTION_SECONDS, 200),
-                "scope": "Collector status changes only",
+                "scope": "Collector status and sanitized diagnostic changes only",
                 "bandwidth_import_active": self.migration_store.status()["bandwidth"]["active"],
             })
             kind = "application/json"
@@ -648,6 +648,7 @@ Handler.monitor_history = MonitorHistory(
     .with_name("monitor-history.sqlite3"),
     {
         "Bandwidth": lambda: Handler.bandwidth.snapshot,
+        "App traffic": lambda: Handler.app_traffic.collector,
         "Network": lambda: Handler.network.snapshot,
         "NextDNS": lambda: Handler.dns.snapshot,
         "OpenWrt": lambda: Handler.router.snapshot,

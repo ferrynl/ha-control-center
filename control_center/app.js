@@ -2455,11 +2455,12 @@ async function loadIncidents(section){
   function render(){
     const matches=row=>(!source.value||source.value===row.source)&&
       (filter.value!=="attention"||row.status!=="reported");
-    const current=makeTable(["Source","Status","Checked at"]);
-    for(const row of data.entries.filter(matches))addRow(current.rows,[row.source,statusText(row.status),Number.isFinite(Date.parse(row.checked_at))?new Date(row.checked_at).toLocaleString():"—"]);
+    const details=row=>[row.reason,row.access_stage,row.protocol,row.code].filter(x=>x!==null&&x!==undefined&&x!=="").join(" · ")||"—";
+    const current=makeTable(["Source","Status","Diagnostic","Checked at"]);
+    for(const row of data.entries.filter(matches))addRow(current.rows,[row.source,statusText(row.status),details(row),Number.isFinite(Date.parse(row.checked_at))?new Date(row.checked_at).toLocaleString():"—"]);
     panel.replaceChildren(current.rows.children.length?current.wrapper:element("p","No collectors match the filters."));
-    const history=makeTable(["Source","New status","Time"]);
-    for(const row of samples.filter(matches))addRow(history.rows,[row.source,statusText(row.status),new Date(row.checked_at).toLocaleString()]);
+    const history=makeTable(["Source","New status","Diagnostic","Time"]);
+    for(const row of samples.filter(matches))addRow(history.rows,[row.source,statusText(row.status),details(row),new Date(row.checked_at).toLocaleString()]);
     timeline.replaceChildren(history.rows.children.length?history.wrapper:element("p",samples.length?
       "No saved changes match the filters.":data.history?.status==="reported"?"No observed changes yet.":"Saved status history is unavailable."));
   }
