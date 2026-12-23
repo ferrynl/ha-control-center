@@ -23,21 +23,31 @@ def sample(client):
 class SensorModem:
     def __init__(self, settings):
         self.settings = settings
+        self.last_success = {}
 
     def sample(self):
         readings = {"name": "Home Assistant WAN-sensoren"}
         errors = {}
+        sensors = {}
         for direction, key in (("rx", "modem_download_entity"), ("tx", "modem_upload_entity")):
+            entity = self.settings[key]
             try:
-                readings[direction] = read_counter(self.settings[key])
+                readings[direction] = read_counter(entity)
+                self.last_success[direction] = datetime.now(timezone.utc).isoformat()
             except ValueError as error:
                 readings[direction] = None
                 errors[direction] = str(error)
+            sensors[direction] = {
+                "entity": entity, "status": "unavailable" if direction in errors else "reported",
+                "last_success": self.last_success.get(direction),
+                "reason": errors.get(direction),
+            }
         return {
             "status": ("unavailable", "partial", "reported")[2 - len(errors)],
             "checked_at": datetime.now(timezone.utc).isoformat(),
             "interfaces": [readings] if len(errors) < 2 else [],
             "sensor_errors": errors,
+            "sensors": sensors,
         }
 
 
