@@ -9,9 +9,10 @@ from urllib.parse import urlsplit
 
 from .openwrt_wan import INTERFACE, ubus_url
 from .zyxel_modem import normalize_entity
+from .zyxel_tls import normalize_fingerprint
 
 PRIVATE_NETWORKS = tuple(ipaddress.ip_network(value) for value in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
-FIELDS = {"mode", "url", "username", "password", "interface", "download", "upload"}
+FIELDS = {"mode", "url", "username", "password", "interface", "download", "upload", "fingerprint"}
 
 
 def validate(kind, data, previous):
@@ -52,6 +53,10 @@ def validate(kind, data, previous):
         if not INTERFACE.fullmatch(interface):
             raise ValueError("Invalid WAN interface")
         result["interface"] = interface
+    elif kind == "modem":
+        fingerprint = normalize_fingerprint(data.get("fingerprint", ""))
+        if fingerprint:
+            result["fingerprint"] = fingerprint
     return result
 
 
@@ -92,7 +97,15 @@ class NetworkSettings:
         return self.public()
 
     def collector_config(self):
-        data = self.read()
+        return self._collector_config(self.read())
+
+    def test_config(self, data):
+        validated = validate(self.kind, data, self.read() or {})
+        if self.kind != "modem" or validated["mode"] != "direct":
+            raise ValueError("Selecteer de directe Zyxel-verbinding.")
+        return self._collector_config(validated)
+
+    def _collector_config(self, data):
         if data is None or data["mode"] == "disabled":
             return data
         if data["mode"] == "sensors":
@@ -101,4 +114,4 @@ class NetworkSettings:
             return {"openwrt_url": data["url"], "openwrt_username": data["username"],
                     "openwrt_password": data["password"], "openwrt_interface": data["interface"]}
         return {"upstream_modem_ip": data["url"], "zyxel_username": data["username"],
-                "zyxel_password": data["password"]}
+                "zyxel_password": data["password"], "zyxel_fingerprint": data.get("fingerprint", "")}

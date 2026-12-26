@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.0.11-beta.1
+
+- Test a direct Zyxel LAN connection before saving and display separate WAN download and upload counters. An optional SHA-256 certificate fingerprint lets the app authenticate a modem with a self-signed certificate. (#134)
+
 - Show individual modem sensor IDs, read errors and the last successful observation during the current monitor session, including partial failures and recovery. (#134)
 
 - Preserve available native traffic if imported history is unreadable or has an invalid format; show an explicit partial-history warning without modifying the original backup. (#130, #131, #148)

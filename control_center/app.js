@@ -2043,7 +2043,8 @@ async function connectionEditor(section,kind,title){
   const form=element("form");
   form.className="connection-form";
   const mode=element("select");
-  const modes=[["environment","Configuratie nog niet ingesteld in deze app"],["direct","Directe LAN-verbinding"]];
+  const modes=[["environment","Configuratie nog niet ingesteld in deze app"],
+    ["direct",kind==="modem"?"Direct via Zyxel":"Directe LAN-verbinding"]];
   if(kind==="modem")modes.push(["sensors","Home Assistant-sensoren"]);
   modes.push(["disabled","Uitgeschakeld"]);
   for(const [key,label] of modes){
@@ -2073,31 +2074,58 @@ async function connectionEditor(section,kind,title){
     form.append(group);
     return group;
   }
-  const directFields=[["url","LAN-adres","url",kind==="modem"?"https://192.168.1.1":"http://192.168.1.1"],
+  const directFields=[["url","LAN-adres","url",kind==="modem"?"https://192.168.2.254":"http://192.168.1.1"],
     ["username","Gebruikersnaam","text"],["password","Wachtwoord","password","Leeg laten om het opgeslagen wachtwoord te bewaren"]];
   if(kind==="router")directFields.push(["interface","WAN-interface","text","wan"]);
+  if(kind==="modem")directFields.push(["fingerprint","SHA-256-certificaatvingerafdruk (optioneel)","text",
+    "Vingerafdruk uit het certificaat van de Zyxel"]);
   const direct=fields(directFields);
   const sensors=kind==="modem"?fields([["download","Downloadsensor","text","sensor.modem_bytes_received"],
     ["upload","Uploadsensor","text","sensor.modem_bytes_sent"]]):null;
   const note=element("p");
   const save=element("button","Instellingen opslaan");
   save.type="submit";
+  const test=element("button","Zyxel-verbinding testen");
+  test.type="button";
   const message=element("p");
   message.setAttribute("role","status");
+  let busy=false;
   function visibility(){
     direct.hidden=mode.value!=="direct";
     if(sensors)sensors.hidden=mode.value!=="sensors";
-    save.disabled=mode.value==="environment";
+    save.disabled=busy||mode.value==="environment";
+    test.hidden=kind!=="modem"||mode.value!=="direct";
+    test.disabled=busy;
+    mode.disabled=busy;
     note.textContent=mode.value==="direct"&&kind==="modem"?
-      "Directe Zyxel-metingen vereisen een vertrouwd HTTPS-certificaat. Gebruik Home Assistant-sensoren als het certificaat niet wordt vertrouwd.":mode.value==="sensors"?
+      "Gebruik de SHA-256-vingerafdruk als de Zyxel een eigen certificaat heeft. Laat het veld leeg voor standaard HTTPS-controle.":mode.value==="sensors"?
       "Kies twee oplopende datatellers, bijvoorbeeld in B of GB. De waarden en eventuele leesfouten staan op de netwerkpagina.":"";
     note.hidden=!note.textContent;
   }
   mode.addEventListener("change",visibility);
   visibility();
-  form.append(note,save,message);
+  form.append(note,test,save,message);
+  test.addEventListener("click",async()=>{
+    const data={mode:"direct"};
+    for(const [key] of directFields)data[key]=inputs[key].value;
+    busy=true;
+    visibility();
+    message.textContent="Zyxel uitlezen…";
+    try{
+      const response=await fetch(endpoint,{method:"POST",
+        headers:{"X-CC-Network":"test","Content-Type":"application/json"},
+        body:JSON.stringify(data),signal:AbortSignal.timeout(60000)});
+      if(!response.ok)throw Error();
+      const result=await response.json();
+      message.textContent=result.status==="reported"?
+        result.interfaces.map(row=>`${row.name}: download ${formatBytes(row.rx)}, upload ${formatBytes(row.tx)}`).join(" · "):
+        result.reason||"De modem gaf geen bruikbare tellers.";
+    }catch{message.textContent="Verbindingstest mislukt. Probeer het opnieuw.";}
+    finally{busy=false;visibility();}
+  });
   form.addEventListener("submit",async event=>{
     event.preventDefault();
+    if(busy)return;
     const data={mode:mode.value};
     if(data.mode==="environment")return;
     if(data.mode==="direct"){
@@ -2107,7 +2135,8 @@ async function connectionEditor(section,kind,title){
       data.download=inputs.download.value;
       data.upload=inputs.upload.value;
     }
-    save.disabled=true;
+    busy=true;
+    visibility();
     message.textContent="Instellingen opslaan…";
     try{
       const response=await fetch(endpoint,{method:"POST",headers:{"X-CC-Network":"save","Content-Type":"application/json"},
@@ -2115,7 +2144,7 @@ async function connectionEditor(section,kind,title){
       if(!response.ok)throw Error();
       message.textContent=kind==="modem"?"Opgeslagen. Een nieuwe modemmeting is aangevraagd.":"Opgeslagen. Nieuwe meting binnen één minuut.";
     }catch{message.textContent="Opslaan mislukt. Controleer het LAN-adres en de ingevulde velden.";}
-    finally{inputs.password.value="";visibility();}
+    finally{inputs.password.value="";busy=false;visibility();}
   });
   settings.append(form);
 }
@@ -2320,6 +2349,9 @@ async function loadNetwork(section){
       card.append(element("p",errors.rx&&errors.tx?"Beide tellers zijn niet beschikbaar.":
         errors.rx?"Downloadteller niet beschikbaar.":"Uploadteller niet beschikbaar."),
         networkLink("Modeminstellingen openen","network-settings"));
+    }
+    if(label==="Modem"&&value?.reason){
+      card.append(element("p",value.reason),networkLink("Modeminstellingen openen","network-settings"));
     }
     if(label==="Modem"&&value?.interfaces?.length){
       card.append(element("p","Cumulatieve tellers per interface"));

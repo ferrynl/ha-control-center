@@ -14,12 +14,16 @@ def config():
     ip=ipaddress.ip_address(url.hostname)
     if not isinstance(ip,ipaddress.IPv4Address) or not any(ip in ipaddress.ip_network(n) for n in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")):raise ValueError()
     return {"upstream_modem_ip":address,"zyxel_username":os.environ.get("CC_ZYXEL_USERNAME",""),"zyxel_password":os.environ.get("CC_ZYXEL_PASSWORD","")}
-def sample(client):
+def sample(client, *, diagnostics=True):
     try:
-        rows=client.readings(diagnostics=True)
+        rows=client.readings(diagnostics=diagnostics)
         return {"status":"reported","checked_at":datetime.now(timezone.utc).isoformat(),"interfaces":[{"name":r[0],"rx":r[4],"tx":r[5]} for r in rows],"scope":"Cumulative cellular WAN counters; interfaces are not summed"}
-    except ImportError:return {"status":"dependency_missing","interfaces":[]}
-    except (OSError,ValueError,TypeError,AttributeError,RecursionError):return {"status":"unavailable","interfaces":[]}
+    except ImportError:
+        return {"status": "dependency_missing", "interfaces": [], "reason": "De Zyxel-client ontbreekt in deze installatie."}
+    except ValueError as error:
+        return {"status": "unavailable", "interfaces": [], "reason": str(error)}
+    except (OSError, TypeError, AttributeError, RecursionError):
+        return {"status": "unavailable", "interfaces": [], "reason": "De Zyxel-API kon niet worden uitgelezen."}
 class SensorModem:
     def __init__(self, settings):
         self.settings = settings
