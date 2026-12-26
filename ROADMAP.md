@@ -19,6 +19,7 @@
 | [#3](https://github.com/ferrynl/ha-control-center/issues/3) | Publish the optional database worker and verify PostgreSQL or SQLite file measurements and their retention across restart on physical HAOS. |
 | [#104](https://github.com/ferrynl/ha-control-center/issues/104) | Review the individual Semgrep findings against the scanned revision. Report import and the advisory workflow are shipped. |
 | [#82](https://github.com/ferrynl/ha-control-center/issues/82) | Define scope and acceptance criteria for the proposed operator workflows below. |
+| [#156](https://github.com/ferrynl/ha-control-center/issues/156) | Add dedicated NextDNS per-device analytics, secure API integration, profile and DoH health monitoring, alerts and Bandwidth correlation. High priority; release milestone TBD; physical HAOS/OpenWrt acceptance required. |
 
 ## Completed work
 
