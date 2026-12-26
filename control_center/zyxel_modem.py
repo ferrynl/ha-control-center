@@ -10,6 +10,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 
 from .supervisor import get_json
+from .zyxel_tls import normalize_fingerprint, pinned_client
 
 def supervisor_get(path):
     return get_json(path, None, report_http_error=True)
@@ -230,6 +231,7 @@ class DirectZyxel:
             raise ValueError("Vul bij upstream_modem_ip het HTTPS-beheeradres van de Zyxel in.")
         username = self.settings.get("zyxel_username", "").strip()
         password = self.settings.get("zyxel_password", "")
+        fingerprint = normalize_fingerprint(self.settings.get("zyxel_fingerprint", ""))
         if not username or not password:
             raise ValueError("Vul zyxel_username en zyxel_password in bij de app-configuratie.")
         for attempt in range(2):
@@ -241,7 +243,11 @@ class DirectZyxel:
                         verify=True, timeout=5, allow_redirects=False,
                         hooks={"response": self.observe_login},
                     )
-                    self.router = nr7101.NR7101(address.rstrip("/"), username, password, options)
+                    if fingerprint:
+                        self.router = pinned_client(nr7101, address.rstrip("/"), fingerprint,
+                                                   username, password, options)
+                    else:
+                        self.router = nr7101.NR7101(address.rstrip("/"), username, password, options)
                     try:
                         logged_in = self.router.login()
                     except (KeyError, ValueError) as error:
@@ -253,6 +259,8 @@ class DirectZyxel:
                     break
             except SSLError:
                 self.router = None
+                if fingerprint:
+                    raise ValueError("Zyxel HTTPS-controle mislukt. Controleer het certificaat en de SHA-256-vingerafdruk.") from None
                 raise ValueError("Het HTTPS-certificaat van de Zyxel wordt niet vertrouwd.") from None
             except Timeout:
                 self.router = None

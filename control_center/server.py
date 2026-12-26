@@ -31,7 +31,8 @@ from .dns_monitor import DNSMonitor
 from .dns_settings import DNSSettings
 from .router_monitor import RouterMonitor
 from .wan_history import WanHistory
-from .zyxel_monitor import ZyxelMonitor
+from .zyxel_monitor import ZyxelMonitor, sample as sample_zyxel
+from .zyxel_modem import DirectZyxel
 from .active_preferences import status as preference_status
 from .migration_upload import preview_upload
 from .migration_store import MigrationStore
@@ -147,8 +148,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in self.connection_settings:
             self.close_connection = True
             try:
+                action = self.headers.get("X-CC-Network")
+                modem_settings = self.path == "/api/network/modem/settings"
                 lengths = self.headers.get_all("Content-Length", [])
-                if (self.headers.get("X-CC-Network") != "save"
+                if ((action != "save" and not (modem_settings and action == "test"))
                         or self.headers.get("Content-Type") != "application/json"
                         or self.headers.get("Transfer-Encoding") or len(lengths) != 1):
                     raise ValueError
@@ -159,10 +162,21 @@ class Handler(BaseHTTPRequestHandler):
                 raw = self.rfile.read(length)
                 if len(raw) != length:
                     raise ValueError
-                saved = self.connection_settings[self.path].save(json.loads(raw))
-                if self.path == "/api/network/modem/settings":
-                    self.zyxel.refresh.set()
+                store = self.connection_settings[self.path]
+                data = json.loads(raw)
+                if action == "test":
+                    try:
+                        client = DirectZyxel(store.test_config(data))
+                    except ValueError:
+                        saved = {"status": "invalid_configuration", "interfaces": [],
+                                 "reason": "Controleer het lokale HTTPS-adres en de inloggegevens."}
+                    else:
+                        saved = sample_zyxel(client, diagnostics=False)
                 else:
+                    saved = store.save(data)
+                if action == "save" and modem_settings:
+                    self.zyxel.refresh.set()
+                elif action == "save":
                     self.router.refresh.set()
             except (OSError, ValueError, RecursionError):
                 self.send_error(400, "Invalid network settings")
