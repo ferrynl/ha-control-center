@@ -82,7 +82,7 @@ FROM base AS docker-worker
 USER 10001:10001
 ENTRYPOINT ["python", "-m", "control_center.docker_worker"]
 
-FROM ghcr.io/aquasecurity/trivy@sha256:c5dcba0b33e1bb3fcd39976ee50c4266a6732b66debb824cfc135706d3a725df AS trivy-upstream
+FROM ghcr.io/aquasecurity/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 AS trivy-upstream
 FROM base AS cve-worker
 ENV TRIVY_CACHE_DIR=/tmp/trivy-cache
 COPY --from=trivy-upstream /usr/local/bin/trivy /usr/local/bin/trivy
