@@ -1,9 +1,34 @@
 import json
 import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
+from control_center.bandwidth_report import report
+from control_center.native_traffic import NativeTrafficHistory
 from control_center.zyxel_modem import cellular_counters, read_counter
 from control_center.zyxel_monitor import SensorModem, sample
 class Tests(unittest.TestCase):
+    def test_direct_wan_history_records_deltas_and_ignores_counter_reset(self):
+        start = datetime(2026, 12, 27, 8).astimezone()
+        client = Mock()
+        client.readings.side_effect = [
+            [("Cellular WAN 1", "modem", "source", "label", rx, tx)]
+            for rx, tx in [(100, 200), (140, 230), (3, 5), (10, 15)]
+        ]
+        with TemporaryDirectory() as directory:
+            history = NativeTrafficHistory(Path(directory) / "wan.sqlite3", "modem")
+            for index in range(4):
+                with patch("control_center.zyxel_monitor.datetime") as clock:
+                    clock.now.return_value = start + timedelta(minutes=index)
+                    self.assertEqual(sample(client, history=history)["persistence"], "recorded")
+            buckets = history.report(start.date(), "day")["buckets"]
+            self.assertEqual(sum(row["rx"] for row in buckets), 47)
+            self.assertEqual(sum(row["tx"] for row in buckets), 40)
+            comparison = report(None, start.date(), "day", "compare", overlays=[(history.path, "modem")])
+            self.assertEqual(sum(row["rx"] for row in comparison["modem_buckets"]), 47)
+            self.assertEqual(sum(row["tx"] for row in comparison["modem_buckets"]), 40)
+
     def test_counters(self):
         data={"ipIface":[{"Name":"WAN","X_ZYXEL_SrvName":"Cellular WAN "+str(i)} for i in (1,2)],"ipIfaceSt":[{"BytesReceived":0,"BytesSent":20},{"BytesReceived":10,"BytesSent":40}]}
         self.assertEqual(cellular_counters(data)["Cellular WAN 1"],(0,20))

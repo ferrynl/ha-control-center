@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.0.11-beta.2
+
+- Store direct Zyxel WAN counter deltas per interface and include the modem's measured traffic in period comparisons. Ignore counter resets and gaps rather than reporting inflated usage.
+
 ## 1.0.11-beta.1
 
 - Test a direct Zyxel LAN connection before saving and display separate WAN download and upload counters. An optional SHA-256 certificate fingerprint lets the app authenticate a modem with a self-signed certificate. (#134)
