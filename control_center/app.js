@@ -1631,7 +1631,9 @@ function semgrepCsv(text){
 function readSemgrepReport(text){
   if(text.trimStart().startsWith("{")){
     const report=JSON.parse(text);
-    if(!Array.isArray(report.results))throw Error("Missing results");
+    if(!Array.isArray(report.results)||report.results.some(row=>!row||Array.isArray(row)||
+      typeof row.check_id!=="string"||typeof row.path!=="string"||!Number.isInteger(row.start?.line)||
+      row.start.line<1)||("errors" in report&&!Array.isArray(report.errors)))throw Error("Invalid Semgrep report");
     return {rows:report.results.map(row=>[row.check_id,row.extra?.severity,row.path,row.start?.line,
       row.extra?.validation_state||"Te beoordelen"]),errors:Array.isArray(report.errors)?report.errors.length:0};
   }
@@ -1706,7 +1708,7 @@ function sourceReview(section){
         addRow(table.rows,row.map(value=>typeof value==="string"||Number.isInteger(value)?String(value).slice(0,500):"—"));
       message.textContent=report.rows.length+" signalen in dit rapport"+
         (report.rows.length>250?" · eerste 250 getoond":"")+
-        (report.errors?" · "+report.errors+" scanfouten":"")+".";
+        (report.errors?" · onvolledige scan ("+report.errors+(report.errors===1?" scanfout)":" scanfouten)"):"")+".";
       if(report.rows.length)output.append(table.wrapper);
     }catch{
       if(request===generation)message.textContent="Kan dit rapport niet lezen. Kies een Semgrep-CSV of JSON van maximaal 4 MiB.";

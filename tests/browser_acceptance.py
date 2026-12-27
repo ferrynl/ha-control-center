@@ -376,6 +376,10 @@ with sync_playwright() as p:
         report.set_input_files({"name":"report.json","mimeType":"application/json","buffer":
             b'{"results":[{"check_id":"example.json","path":"example.py","start":{"line":2},"extra":{"severity":"WARNING"}}],"errors":[]}'})
         security.get_by_role("cell", name="example.json", exact=True).wait_for()
+        report.set_input_files({"name":"partial.json","mimeType":"application/json","buffer":
+            b'{"results":[],"errors":[{"message":"fixture scan error"}]}'})
+        security.get_by_text("0 signalen in dit rapport · onvolledige scan (1 scanfout).", exact=True).wait_for()
+        report.set_input_files([])
         security.get_by_text("Broncodebevindingen · Semgrep", exact=True).click()
         assert security.get_by_role("heading", name="Imported Security Center observations").count() == 0
         assert security.get_by_role("columnheader", name="Observed at").count() == 0

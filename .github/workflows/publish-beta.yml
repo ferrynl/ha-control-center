@@ -20,7 +20,7 @@ jobs:
       contents: read
       actions: read
     steps:
-      - name: Require all four successful push workflows for this exact revision
+      - name: Require successful push workflows for this exact revision
         id: verify
         env:
           REQUESTED_SOURCE_SHA: ${{ inputs.source_sha }}
@@ -33,7 +33,7 @@ jobs:
             relation="$(gh api "repos/$GITHUB_REPOSITORY/compare/$source_sha...$GITHUB_SHA" --jq .status)"
             [[ "$relation" == ahead || "$relation" == identical ]]
           fi
-          for workflow in ci.yml security.yml codeql.yml quality.yml; do
+          for workflow in ci.yml security.yml codeql.yml quality.yml semgrep.yml; do
             result="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" -f head_sha="$source_sha" -f branch=main -f event=push -F per_page=20 --jq '.workflow_runs | sort_by(.created_at) | last | [.head_sha,.status,.conclusion] | @tsv')"
             expected="$(printf '%s\tcompleted\tsuccess' "$source_sha")"
             if [[ "$result" != "$expected" ]]; then
@@ -69,7 +69,7 @@ jobs:
       PLATFORM: ${{ matrix.platform }}
       SCANNER_URL: ${{ matrix.scanner }}
       SCANNER_SHA: ${{ matrix.scanner_sha }}
-      VERSION: 1.0.11-beta.2
+      VERSION: 1.0.11-beta.3
       SOURCE_SHA: ${{ needs.release-gates.outputs.source_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
