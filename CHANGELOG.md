@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 1.0.11-beta.3
+
+- Require the Semgrep source review to complete successfully on the exact revision selected for publication.
+- Validate imported Semgrep JSON report structure and distinguish scan errors from findings.
+
 ## 1.0.11-beta.2
 
 - Store direct Zyxel WAN counter deltas per interface and include the modem's measured traffic in period comparisons. Ignore counter resets and gaps rather than reporting inflated usage.
