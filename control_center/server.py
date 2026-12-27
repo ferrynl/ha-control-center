@@ -72,9 +72,10 @@ class Handler(BaseHTTPRequestHandler):
         "/api/network/modem/settings": NetworkSettings("/data/control-center/modem.json", "modem"),
     }
     wan_history = WanHistory("/data/control-center/wan-history.sqlite3")
+    modem_history = NativeTrafficHistory("/data/control-center/modem-wan-history.sqlite3", "modem")
     device_traffic = NativeTrafficHistory("/data/control-center/router-device-traffic.sqlite3", "device")
     router = RouterMonitor(connection_settings["/api/network/router/settings"], wan_history, device_traffic)
-    zyxel = ZyxelMonitor(connection_settings["/api/network/modem/settings"])
+    zyxel = ZyxelMonitor(connection_settings["/api/network/modem/settings"], modem_history)
     performance = PerformanceMonitor()
     storage = StorageMonitor(StorageHistory(os.environ.get(
         "CONTROL_CENTER_HISTORY_PATH", "/data/storage-history.sqlite3"
@@ -514,6 +515,7 @@ class Handler(BaseHTTPRequestHandler):
                 ("Docker apps", self.app_traffic.path, "app", False),
                 ("OpenWrt devices", self.device_traffic.path, "device", False),
                 ("OpenWrt WAN", self.wan_history.path, "openwrt", False),
+                ("Modem WAN", self.modem_history.path, "modem", False),
             ])
             evidence["wan_persistence"] = self.router.snapshot.get("persistence")
             body = self.encode_json(evidence)
@@ -562,7 +564,8 @@ class Handler(BaseHTTPRequestHandler):
                     peer = trusted_history(EMBEDDED_SHARE, DATABASE) or trusted_history(SHARE, DATABASE)
                     overlays = [(host, "host"), (peer, "peer_host"), (peer, "peer"), (self.previous_app_traffic, "previous_app"),
                                 (self.app_traffic.path, "app"),
-                                (self.device_traffic.path, "device"), (self.wan_history.path, "openwrt")]
+                                (self.device_traffic.path, "device"), (self.wan_history.path, "openwrt"),
+                                (self.modem_history.path, "modem")]
                     result = bandwidth_report(database, day, period, "openwrt" if view == "wan" else view,
                                               source, page, overlays=overlays)
                     if view == "app":

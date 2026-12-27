@@ -1,6 +1,7 @@
 """Optional direct Zyxel monitor; never exports credentials or raw modem responses."""
 import os
 import ipaddress
+import sqlite3
 from threading import Event
 from datetime import datetime,timezone
 from urllib.parse import urlsplit
@@ -14,10 +15,23 @@ def config():
     ip=ipaddress.ip_address(url.hostname)
     if not isinstance(ip,ipaddress.IPv4Address) or not any(ip in ipaddress.ip_network(n) for n in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")):raise ValueError()
     return {"upstream_modem_ip":address,"zyxel_username":os.environ.get("CC_ZYXEL_USERNAME",""),"zyxel_password":os.environ.get("CC_ZYXEL_PASSWORD","")}
-def sample(client, *, diagnostics=True):
+def sample(client, *, diagnostics=True, history=None):
     try:
         rows=client.readings(diagnostics=diagnostics)
-        return {"status":"reported","checked_at":datetime.now(timezone.utc).isoformat(),"interfaces":[{"name":r[0],"rx":r[4],"tx":r[5]} for r in rows],"scope":"Cumulative cellular WAN counters; interfaces are not summed"}
+        now = datetime.now().astimezone()
+        snapshot = {"status": "reported", "checked_at": now.isoformat(),
+                    "interfaces": [{"name": name, "rx": rx, "tx": tx}
+                                   for name, _, _, _, rx, tx in rows],
+                    "scope": "Cumulative cellular WAN counters; interfaces are not summed"}
+        if history is not None:
+            try:
+                # The full source is used only as a private baseline key.
+                history.record(now, [(name, name, rx, tx, source)
+                                     for name, _, source, _, rx, tx in rows])
+                snapshot["persistence"] = "recorded"
+            except (OSError, sqlite3.Error):
+                snapshot["persistence"] = "storage_error"
+        return snapshot
     except ImportError:
         return {"status": "dependency_missing", "interfaces": [], "reason": "De Zyxel-client ontbreekt in deze installatie."}
     except ValueError as error:
@@ -56,8 +70,9 @@ class SensorModem:
 
 
 class ZyxelMonitor:
-    def __init__(self, store=None):
+    def __init__(self, store=None, history=None):
         self.store = store
+        self.history = history
         self.refresh = Event()
         self.snapshot = {"status": "not_configured", "interfaces": []}
 
@@ -78,7 +93,8 @@ class ZyxelMonitor:
                         factory = SensorModem if "modem_download_entity" in settings else DirectZyxel
                         client = factory(settings)
                         previous = settings
-                    self.snapshot = client.sample() if isinstance(client, SensorModem) else sample(client)
+                    self.snapshot = (client.sample() if isinstance(client, SensorModem)
+                                     else sample(client, history=self.history))
             except (OSError, ValueError, TypeError, RecursionError):
                 client = previous = None
                 self.snapshot = {"status": "invalid_configuration", "interfaces": []}
