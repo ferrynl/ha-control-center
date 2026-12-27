@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## [1.0.11](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.11)
+
+- Read WAN traffic directly from supported Zyxel modems, with a connection test and optional SHA-256 certificate pinning.
+- Record direct modem traffic per interface for period comparisons and ignore counter resets.
+- Improve independent Home Assistant modem sensor diagnostics.
+- Require Semgrep on the exact publication revision and flag incomplete imported source reports.
+
 ## 1.0.11-beta.3
 
 - Require the Semgrep source review to complete successfully on the exact revision selected for publication.
