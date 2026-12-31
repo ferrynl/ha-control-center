@@ -7,6 +7,7 @@ import sqlite3
 from datetime import date, datetime, timezone
 from urllib.parse import parse_qs
 from threading import Event, Thread, Lock
+from time import monotonic
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from . import VERSION
@@ -32,7 +33,7 @@ from .dns_settings import DNSSettings
 from .router_monitor import RouterMonitor
 from .wan_history import WanHistory
 from .zyxel_monitor import ZyxelMonitor, sample as sample_zyxel
-from .zyxel_modem import DirectZyxel
+from .zyxel_modem import DirectZyxel, discover_sensors
 from .active_preferences import status as preference_status
 from .migration_upload import preview_upload
 from .migration_store import MigrationStore
@@ -57,6 +58,8 @@ ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
 
 class Handler(BaseHTTPRequestHandler):
     migration_lock = Lock()
+    collector_action_lock = Lock()
+    collector_action_at = {}
     database_history = DatabaseHistory('/data/control-center/database-history.sqlite3')
     settings_store = SettingsStore('/data/control-center')
     migration_store = MigrationStore('/data/control-center')
@@ -84,6 +87,38 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.client_address[0] != "172.30.32.2":
             self.send_error(403)
+            return
+        if self.path == "/api/network/collector-action":
+            self.close_connection = True
+            action = self.headers.get("X-CC-Network")
+            if action not in ("discover-sensors", "refresh") or not empty_request(self):
+                self.send_error(400, "Invalid collector action")
+                return
+            with self.collector_action_lock:
+                now = monotonic()
+                previous = self.collector_action_at.get(action)
+                if previous is not None and now - previous < 60:
+                    self.send_error(429, "Collector action rate limited")
+                    return
+                self.collector_action_at[action] = now
+            if action == "discover-sensors":
+                result = discover_sensors()
+                code = 200
+            else:
+                # The existing single collector threads perform the work, not
+                # a second concurrent collector or a direct database write.
+                self.router.refresh.set()
+                self.zyxel.refresh.set()
+                result = {"status": "requested", "sources": ["OpenWrt", "Zyxel"]}
+                code = 202
+            body = self.encode_json(result)
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
             return
         if self.path == "/api/ipinfo/settings":
             self.close_connection = True
@@ -379,7 +414,7 @@ class Handler(BaseHTTPRequestHandler):
             body = self.encode_json({
                 "entries": self.monitor_history.current(),
                 "history": self.monitor_history.read("incident:*", RETENTION_SECONDS, 200),
-                "scope": "Collector status changes only",
+                "scope": "Collector status and sanitized diagnostic changes only",
                 "bandwidth_import_active": self.migration_store.status()["bandwidth"]["active"],
             })
             kind = "application/json"
@@ -518,6 +553,8 @@ class Handler(BaseHTTPRequestHandler):
                 ("Modem WAN", self.modem_history.path, "modem", False),
             ])
             evidence["wan_persistence"] = self.router.snapshot.get("persistence")
+            evidence["modem_persistence"] = self.zyxel.snapshot.get("persistence")
+            evidence["collectors"] = self.monitor_history.current()
             body = self.encode_json(evidence)
             kind = "application/json"
         elif path == "/api/bandwidth/source":
@@ -665,6 +702,7 @@ Handler.monitor_history = MonitorHistory(
     .with_name("monitor-history.sqlite3"),
     {
         "Bandwidth": lambda: Handler.bandwidth.snapshot,
+        "App traffic": lambda: Handler.app_traffic.collector,
         "Network": lambda: Handler.network.snapshot,
         "NextDNS": lambda: Handler.dns.snapshot,
         "OpenWrt": lambda: Handler.router.snapshot,

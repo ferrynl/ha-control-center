@@ -20,7 +20,7 @@ def read_bandwidth_state(entity, token=None):
     return get_json("/core/api/states/" + entity, token)
 
 
-def get_json(path, token, *, report_http_error=False):
+def get_json(path, token, *, report_http_error=False, max_bytes=262144):
     token = os.environ.get("SUPERVISOR_TOKEN", "") if token is None else token
     if not token:
         return None
@@ -32,8 +32,8 @@ def get_json(path, token, *, report_http_error=False):
             if report_http_error:
                 raise HTTPError(path, response.status, "Supervisor request failed", None, None)
             return None
-        raw = response.read(262145)
-        if len(raw)>262144:
+        raw = response.read(max_bytes + 1)
+        if len(raw) > max_bytes:
             return None
         return json.loads(raw)
     except HTTPError:

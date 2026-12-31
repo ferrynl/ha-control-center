@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Distinguish OpenWrt RPC and Bandwidth Monitor access/method errors, refresh the device session once, reject malformed samples without overwriting history, and show independent device collection diagnostics. (#132, #133, #135)
+- Preserve sanitized diagnostic reason changes for independent WAN/device and app collectors, including persistence errors; isolate malformed collector snapshots. (#24, #135)
+- Discover likely Home Assistant modem WAN counter sensors on demand, validate the suggested direction without automatically changing configuration, and record valid paired sensor deltas without bridging missing observations or mode changes. (#134)
+- Allow an ingress-only, rate-limited request for an extra router/modem collection cycle. (#135)
+
 ## [1.0.11](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.11)
 
 - Read WAN traffic directly from supported Zyxel modems, with a connection test and optional SHA-256 certificate pinning.
