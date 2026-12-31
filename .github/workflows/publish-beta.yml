@@ -1,5 +1,9 @@
 name: Publish Control Center release images
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'control_center/__init__.py'
   workflow_dispatch:
     inputs:
       source_sha:
@@ -13,9 +17,10 @@ jobs:
   release-gates:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 22
     outputs:
       source_sha: ${{ steps.verify.outputs.source_sha }}
+      version: ${{ steps.verify.outputs.version }}
     permissions:
       contents: read
       actions: read
@@ -24,6 +29,7 @@ jobs:
         id: verify
         env:
           REQUESTED_SOURCE_SHA: ${{ inputs.source_sha }}
+          BEFORE_SHA: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -33,15 +39,45 @@ jobs:
             relation="$(gh api "repos/$GITHUB_REPOSITORY/compare/$source_sha...$GITHUB_SHA" --jq .status)"
             [[ "$relation" == ahead || "$relation" == identical ]]
           fi
-          for workflow in ci.yml security.yml codeql.yml quality.yml semgrep.yml; do
-            result="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" -f head_sha="$source_sha" -f branch=main -f event=push -F per_page=20 --jq '.workflow_runs | sort_by(.created_at) | last | [.head_sha,.status,.conclusion] | @tsv')"
-            expected="$(printf '%s\tcompleted\tsuccess' "$source_sha")"
-            if [[ "$result" != "$expected" ]]; then
-              echo "Required workflow not successful for this exact revision: $workflow" >&2
+          version_at() {
+            gh api "repos/$GITHUB_REPOSITORY/contents/control_center/__init__.py?ref=$1" --jq .content |
+              base64 --decode | sed -nE 's/^VERSION = "([^"]+)"$/\1/p'
+          }
+          version="$(version_at "$source_sha")"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            # Only a deliberate, strictly increasing stable version bump can
+            # trigger automatic publication. Manual dispatch remains available.
+            [[ "$BEFORE_SHA" =~ ^[0-9a-f]{40}$ ]]
+            previous="$(version_at "$BEFORE_SHA")"
+            [[ "$previous" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            previous_base="${previous%%-*}"
+            [[ "$version" != "$previous" && "$(printf '%s\n%s\n' "$previous_base" "$version" | sort -V | tail -1)" == "$version" ]]
+          fi
+          expected="$(printf '%s\tcompleted\tsuccess' "$source_sha")"
+          # The push workflows start concurrently with publication. Wait for
+          # their exact-revision results; no missing or failed gate can pass.
+          deadline=$((SECONDS + 1200))
+          while :; do
+            ready=true
+            for workflow in ci.yml security.yml codeql.yml quality.yml semgrep.yml; do
+              result="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs" -f head_sha="$source_sha" -f branch=main -f event=push -F per_page=20 --jq '.workflow_runs | sort_by(.created_at) | last // {} | [.head_sha // "",.status // "",.conclusion // ""] | @tsv')"
+              if [[ "$result" == "$expected" ]]; then continue; fi
+              if [[ "$result" == "$source_sha"$'\t'completed$'\t'* ]]; then
+                echo "::error::Required workflow failed for this exact revision: $workflow"
+                exit 1
+              fi
+              ready=false
+            done
+            if [[ "$ready" == true ]]; then break; fi
+            if (( SECONDS >= deadline )); then
+              echo "::error::Required exact-revision workflows did not all succeed before timeout."
               exit 1
             fi
+            sleep 15
           done
-          printf 'source_sha=%s\n' "$source_sha" >> "$GITHUB_OUTPUT"
+          printf 'source_sha=%s\nversion=%s\n' "$source_sha" "$version" >> "$GITHUB_OUTPUT"
   publish:
     needs: release-gates
     if: github.ref == 'refs/heads/main'
@@ -69,7 +105,7 @@ jobs:
       PLATFORM: ${{ matrix.platform }}
       SCANNER_URL: ${{ matrix.scanner }}
       SCANNER_SHA: ${{ matrix.scanner_sha }}
-      VERSION: 1.0.14
+      VERSION: ${{ needs.release-gates.outputs.version }}
       SOURCE_SHA: ${{ needs.release-gates.outputs.source_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -156,5 +192,71 @@ jobs:
             info="$(docker buildx imagetools inspect "$image")"
             digest="$(awk '/^Digest:/ {print $2; exit}' <<< "$info")"
             [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            printf 'CONTROL_CENTER_PUBLISHED %s %s\n' "$image" "$digest"
             printf '`%s` → `%s`\n' "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"
           done
+
+  release:
+    needs: [release-gates, publish]
+    if: github.ref == 'refs/heads/main' && needs.release-gates.outputs.source_sha == github.sha && !contains(needs.release-gates.outputs.version, '-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.release-gates.outputs.version }}
+      SOURCE_SHA: ${{ needs.release-gates.outputs.source_sha }}
+    steps:
+      - name: Publish stable release for tested source after both image jobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          tag="v$VERSION"
+          # Never move an existing tag. Create it only after successful native
+          # publication and verify that it resolves to the exact tested commit.
+          ref="repos/$GITHUB_REPOSITORY/git/ref/tags/$tag"
+          tag_exists=false
+          if gh api "$ref" > "$RUNNER_TEMP/tag.json" 2> "$RUNNER_TEMP/tag.err"; then
+            jq -e --arg sha "$SOURCE_SHA" '.object.type == "commit" and .object.sha == $sha' \
+              "$RUNNER_TEMP/tag.json" >/dev/null
+            tag_exists=true
+          else
+            grep -q 'HTTP 404' "$RUNNER_TEMP/tag.err"
+          fi
+          # An existing published release is idempotent; never overwrite it.
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > "$RUNNER_TEMP/release.json" 2> "$RUNNER_TEMP/release.err"; then
+            [[ "$tag_exists" == true ]]
+            jq -e --arg tag "$tag" '.tag_name == $tag and .draft == false and .prerelease == false' \
+              "$RUNNER_TEMP/release.json" >/dev/null
+            exit 0
+          fi
+          grep -q 'HTTP 404' "$RUNNER_TEMP/release.err"
+          # Do not mark an older release as latest if another newer stable
+          # release has already been published.
+          if gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/latest.json" 2> "$RUNNER_TEMP/latest.err"; then
+            latest="$(jq -er .tag_name "$RUNNER_TEMP/latest.json")"
+            [[ "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            [[ "$(printf '%s\n%s\n' "${latest#v}" "$VERSION" | sort -V | tail -1)" == "$VERSION" ]]
+          else
+            grep -q 'HTTP 404' "$RUNNER_TEMP/latest.err"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/contents/CHANGELOG.md?ref=$SOURCE_SHA" --jq .content |
+            base64 --decode > "$RUNNER_TEMP/changelog.md"
+          awk -v heading="## [$VERSION](" 'index($0,heading)==1 {capture=1; next} capture && /^## /{exit} capture{print}' \
+            "$RUNNER_TEMP/changelog.md" > "$RUNNER_TEMP/notes.md"
+          grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"
+          printf '\nVerified source: %s\n\nNative image publication and release gates: %s/%s/actions/runs/%s\n\nHome Assistant catalogue promotion requires independent anonymous image and acceptance checks.\n' \
+            "$SOURCE_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> "$RUNNER_TEMP/notes.md"
+          if [[ "$tag_exists" == false ]]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref="refs/tags/$tag" -f sha="$SOURCE_SHA" >/dev/null
+          fi
+          gh api "$ref" | jq -e --arg sha "$SOURCE_SHA" \
+            '.object.type == "commit" and .object.sha == $sha' >/dev/null
+          gh release create "$tag" --verify-tag --title "Home Control Center $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" --latest --repo "$GITHUB_REPOSITORY"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" | jq -e --arg tag "$tag" \
+            '.tag_name == $tag and .draft == false and .prerelease == false' >/dev/null
