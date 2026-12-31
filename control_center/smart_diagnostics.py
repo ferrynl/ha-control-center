@@ -26,6 +26,46 @@ def metric(key, value):
     return value if value is not None and value <= LIMITS.get(key, 2**63 - 1) else None
 
 
+
+# Only model-level metadata; never expose serials, WWNs, paths or raw output.
+# Limit the alphabet and size at both collection and snapshot read boundaries.
+IDENTITY_TEXT = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._+()/-]{0,79}")
+PROTOCOLS = ("ata", "nvme", "scsi")
+READ_METHODS = ("auto", "ata", "nvme")
+
+
+def identity_text(value):
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    return value if IDENTITY_TEXT.fullmatch(value) else None
+
+
+def protocol(value):
+    return value.lower() if isinstance(value, str) and value.lower() in PROTOCOLS else None
+
+
+def normalize_identity(row):
+    """Allowlist the independent identification and per-device diagnostics."""
+    code = row.get("exit_status")
+    method = row.get("read_method")
+    reason = row.get("read_status")
+    initial = row.get("initial_status")
+    return {
+        "device": row["device"],
+        **{key: identity_text(row.get(key)) for key in ("vendor", "model", "firmware")},
+        "protocol": protocol(row.get("protocol")),
+        "rotational": flag(row.get("rotational")),
+        "smart_supported": flag(row.get("smart_supported")),
+        "smart_enabled": flag(row.get("smart_enabled")),
+        "read_status": reason if reason in REASONS else None,
+        "read_method": method if method in READ_METHODS else None,
+        "initial_status": initial if initial in REASONS else None,
+        "exit_status": code if type(code) is int and 0 <= code <= 255 else None,
+        "partial_read": flag(row.get("partial_read")),
+    }
+
+
 def normalize_device(name, payload):
     def section(key):
         value = payload.get(key)

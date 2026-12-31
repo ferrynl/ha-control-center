@@ -193,7 +193,12 @@ def route(request):
     elif name == "api/storage/smart":
         request.fulfill(json={"reason": "permission_denied", "worker_alive": True,
                              "binary_available": True, "device_count": 1, "sampled_at": 1797148800,
-                             "failed_devices": 1, "devices": []})
+                             "failed_devices": 1, "devices": [], "inventory": [{
+                                 "device": "sda", "vendor": "ATA", "model": "ShiJi 512GB",
+                                 "firmware": "V0414A0", "protocol": "ata", "rotational": False,
+                                 "smart_supported": True, "smart_enabled": True,
+                                 "read_status": "permission_denied", "read_method": "auto", "exit_status": 2,
+                             }]})
     elif name == "api/storage":
         request.fulfill(json={"status": "partial", "history_status": "available",
             "checked_at": "2026-12-13T08:03:00+00:00", "apps": [
@@ -273,6 +278,12 @@ with sync_playwright() as p:
         storage = page.locator("#module-storage")
         storage.get_by_role("button", name="Check collector status").click()
         storage.get_by_text("The collector could not access a disk or its snapshot.").wait_for()
+        storage.get_by_role("heading", name="Detected disk hardware").wait_for()
+        disk = storage.get_by_role("row").filter(has_text="ShiJi 512GB")
+        assert disk.get_by_role("cell", name="V0414A0", exact=True).is_visible()
+        assert disk.get_by_role("cell", name="Access denied", exact=True).is_visible()
+        assert disk.get_by_role("cell", name="Non-rotational", exact=True).is_visible()
+        assert storage.get_by_role("heading", name="SMART health measurements").count() == 0
         storage.get_by_role("img", name="Daily reported storage", exact=False).wait_for()
         storage.get_by_role("columnheader", name="App data and configuration growth").wait_for()
         storage.get_by_role("img", name="App storage comparison").wait_for()

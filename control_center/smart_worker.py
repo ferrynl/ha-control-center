@@ -7,7 +7,9 @@ import subprocess
 import time
 
 from .evidence_io import publish_owned
-from .smart_diagnostics import DEVICE, METRICS, diagnostic, normalize_device
+from .smart_diagnostics import (
+    DEVICE, METRICS, diagnostic, normalize_device, normalize_identity, identity_text, protocol,
+)
 
 SMARTCTL = Path("/usr/sbin/smartctl")
 SYS_BLOCK = Path("/sys/block")
@@ -15,34 +17,97 @@ MAX_DEVICES = 8
 INTERVAL_SECONDS = 300
 
 
+def sys_value(path):
+    try:
+        with path.open("rb") as stream:
+            raw = stream.read(129)
+        return raw.decode("ascii").strip() if len(raw) <= 128 else None
+    except (OSError, UnicodeError):
+        return None
+
+
+def sys_identity(path, name):
+    vendor = identity_text(sys_value(path / "device/vendor"))
+    transport = "nvme" if name.startswith("nvme") else "ata" if vendor == "ATA" else None
+    rotational = sys_value(path / "queue/rotational")
+    return {
+        "device": name, "vendor": vendor,
+        "model": identity_text(sys_value(path / "device/model")),
+        "firmware": identity_text(sys_value(path / "device/rev") or sys_value(path / "device/firmware_rev")),
+        "protocol": transport, "rotational": {"0": False, "1": True}.get(rotational),
+    }
+
+
+def payload_identity(payload):
+    device = payload.get("device")
+    support = payload.get("smart_support")
+    device = device if isinstance(device, dict) else {}
+    support = support if isinstance(support, dict) else {}
+    return {
+        "vendor": identity_text(payload.get("vendor")),
+        "model": identity_text(payload.get("model_name")) or identity_text(payload.get("model_number")) or identity_text(payload.get("product")),
+        "firmware": identity_text(payload.get("firmware_version")) or identity_text(payload.get("revision")),
+        "protocol": protocol(device.get("protocol")),
+        "smart_supported": support.get("available") if type(support.get("available")) is bool else None,
+        "smart_enabled": support.get("enabled") if type(support.get("enabled")) is bool else None,
+    }
+
+
+def read_device(run, binary, name, method="auto"):
+    # No shell, arbitrary arguments, configuration switches, or self-tests.
+    args = [str(binary), "-a", "-j"]
+    if method in ("ata", "nvme"):
+        args.extend(["-d", method])
+    args.append(str(Path("/dev") / name))
+    try:
+        result = run(args, capture_output=True, timeout=5, check=False)
+    except subprocess.TimeoutExpired:
+        return "timeout", None, {}
+    except PermissionError:
+        return "permission_denied", None, {}
+    except OSError:
+        return "command_failed", None, {}
+    return parse_result(name, result)
+
+
 def collect(run=subprocess.run, sys_block=SYS_BLOCK, binary=SMARTCTL):
-    if not binary.is_file() or not os.access(binary, os.X_OK):
-        return diagnostic(True, True, False), []
+    available = binary.is_file() and os.access(binary, os.X_OK)
     try:
         # Sort the bounded set only after discovering eligible block device names.
         names = sorted(entry.name for entry in sys_block.iterdir() if DEVICE.fullmatch(entry.name))
     except PermissionError:
-        return diagnostic(True, True, True, reason="permission_denied"), []
+        return diagnostic(True, True, available, reason="permission_denied"), []
     except OSError:
-        return diagnostic(True, True, True, reason="command_failed"), []
+        return diagnostic(True, True, available, reason="command_failed"), []
 
-    rows = []
-    failures = []
+    if not available:
+        state = diagnostic(True, True, False, min(len(names), 256))
+        state["inventory"] = [normalize_identity({**sys_identity(sys_block / name, name),
+                                                  "read_status": "binary_missing"})
+                              for name in names[:MAX_DEVICES]]
+        return state, []
+
+    rows, inventory, failures = [], [], []
     for name in names[:MAX_DEVICES]:
-        node = Path("/dev") / name
-        try:
-            result = run([str(binary), "-a", "-j", str(node)], capture_output=True, timeout=5, check=False)
-        except subprocess.TimeoutExpired:
-            failures.append("timeout")
-            continue
-        except PermissionError:
-            failures.append("permission_denied")
-            continue
-        except OSError:
-            failures.append("command_failed")
-            continue
-
-        status, row = parse_result(name, result)
+        identity = sys_identity(sys_block / name, name)
+        status, row, detail = read_device(run, binary, name)
+        identity.update({key: value for key, value in detail.items() if value is not None})
+        method = "auto"
+        initial = None
+        # One bounded fallback only when the protocol is known, never retry
+        # permission/timeout/invalid-output errors or enable SMART ourselves.
+        known = identity.get("protocol")
+        if (row is None and status in ("unsupported", "command_failed")
+                and known in ("ata", "nvme") and identity.get("smart_supported") is not False
+                and identity.get("smart_enabled") is not False):
+            initial, method = status, known
+            status, row, retry = read_device(run, binary, name, method)
+            # Exit-status/partial-read flags describe the LAST attempt only.
+            for key in ("exit_status", "partial_read"):
+                identity.pop(key, None)
+            identity.update({key: value for key, value in retry.items() if value is not None})
+        inventory.append(normalize_identity({**identity, "read_status": status, "read_method": method,
+                                             "initial_status": initial}))
         if row is not None:
             rows.append(row)
         else:
@@ -51,37 +116,44 @@ def collect(run=subprocess.run, sys_block=SYS_BLOCK, binary=SMARTCTL):
     reason = "reported" if rows else (failures[0] if failures else "no_devices")
     report = diagnostic(True, True, True, min(len(names), 256), reason)
     report["failed_devices"] = len(failures)
+    report["inventory"] = inventory
     return report, rows
 
 
 def parse_result(name, result):
+    code = result.returncode
     if len(result.stdout) > 262144:
-        return "invalid_output", None
+        return "invalid_output", None, {"exit_status": code}
     try:
         payload = json.loads(result.stdout)
     except (ValueError, RecursionError):
-        return "invalid_output", None
+        return "invalid_output", None, {"exit_status": code}
     if not isinstance(payload, dict):
-        return "invalid_output", None
+        return "invalid_output", None, {"exit_status": code}
 
+    identity = {**payload_identity(payload), "exit_status": code}
     details = payload.get("smartctl")
     messages = details.get("messages") if isinstance(details, dict) else None
-    if isinstance(messages, list):
-        combined = " ".join(
-            item["string"].lower() for item in messages[:16]
-            if isinstance(item, dict) and isinstance(item.get("string"), str)
-        )
-        if "permission denied" in combined or "operation not permitted" in combined:
-            return "permission_denied", None
-        if "unsupported" in combined or "not supported" in combined:
-            return "unsupported", None
-    if result.returncode < 0 or result.returncode & 3:
-        return "command_failed", None
-
+    combined = " ".join(
+        item["string"][:512].lower() for item in messages[:16]
+        if isinstance(item, dict) and isinstance(item.get("string"), str)
+    ) if isinstance(messages, list) else ""
+    denied = "permission denied" in combined or "operation not permitted" in combined
+    unsupported = "unsupported" in combined or "not supported" in combined
+    # Bits 0 and 1 are command-line/device-open failures. Bit 2 or an
+    # optional log warning can coexist with independently valid SMART metrics.
+    # Higher bits report disk health/errors and must not hide valid readings.
     row = normalize_device(name, payload)
-    if all(row[key] is None for key in METRICS):
-        return "unsupported", None
-    return "reported", row
+    if code >= 0 and not (code & 3) and any(row[key] is not None for key in METRICS):
+        identity["partial_read"] = bool(code & 4 or denied or unsupported)
+        return "reported", row, identity
+    if denied:
+        return "permission_denied", None, identity
+    if unsupported:
+        return "unsupported", None, identity
+    if code < 0 or code & 3:
+        return "command_failed", None, identity
+    return "unsupported", None, identity
 
 
 def write_report(destination):
