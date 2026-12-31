@@ -296,7 +296,8 @@ with sync_playwright() as p:
         app_header.get_by_role("button").click()
         app_header.get_by_role("button").click()
         assert app_header.get_attribute("aria-sort") == "descending"
-        assert storage.get_by_role("row").nth(1).get_by_role("button", name="Second app").is_visible()
+        app_table = app_header.locator("xpath=ancestor::table")
+        assert app_table.get_by_role("row").nth(1).get_by_role("button", name="Second app").is_visible()
         storage.get_by_role("button", name="Second app").click()
         storage.get_by_text("No daily measurements yet.").wait_for()
         storage.get_by_role("button", name="First app").click()
