@@ -25,6 +25,39 @@ def bounds(day, period):
     return day.replace(month=1, day=1), date(day.year + 1, 1, 1)
 
 
+def calendar_coverage(start, stop, observed, today=None):
+    """Report dates containing stored rows, not inferred zero-traffic days.
+
+    A row (including a compacted imported day) does not establish full-hour
+    coverage. Future dates have not elapsed and are never called missing.
+    """
+    today = date.today() if today is None else today
+    end = min(stop, today + timedelta(days=1))
+    elapsed = [(start + timedelta(days=i)).isoformat() for i in range(max(0, (end-start).days))]
+    present = set(observed)
+    return {"scope": "Dates with stored measurements; not complete hourly coverage",
+            "observed_days": sum(day in present for day in elapsed),
+            "elapsed_days": len(elapsed),
+            "missing_dates": [day for day in elapsed if day not in present]}
+
+
+def coverage_from_buckets(db, start, stop, period, kind, source, buckets):
+    # Day/week/month buckets already identify each observed date. The yearly
+    # chart aggregates months, so read the actual distinct dates separately.
+    if period == "year":
+        try:
+            days = [row[0] for row in db.execute(
+                "SELECT DISTINCT substr(hour,1,10) FROM report_traffic "
+                "WHERE hour>=? AND hour<? AND kind=? AND (?='' OR source=?)",
+                (start.isoformat(), stop.isoformat(), kind, source, source),
+            )]
+        except sqlite3.Error:
+            return {"status": "unavailable"}
+    else:
+        days = [row["bucket"][:10] for row in buckets]
+    return calendar_coverage(start, stop, days)
+
+
 def address_scope(address):
     try:
         ip = ipaddress.ip_address(address)
@@ -219,6 +252,10 @@ def report(path, day, period, kind, source="", page=1, *, overlays=None):
                 """, (PERIODS[period], begin, end)):
                     result[series[row["kind"]]].append({key: row[key] for key in ("bucket", "rx", "tx")})
                 result["status"] = "reported"
+                result["date_coverage_by_source"] = {
+                    stream: coverage_from_buckets(db, start, stop, period, stream, "", result[key])
+                    for stream, key in series.items()
+                }
                 return result
             result["rows"] = [dict(row) for row in db.execute("""
                 SELECT source, MAX(label) AS label, SUM(rx) AS rx, SUM(tx) AS tx
@@ -242,9 +279,16 @@ def report(path, day, period, kind, source="", page=1, *, overlays=None):
                     """, (*where, source, source))}
             if kind == "peer":
                 add_ipinfo(db, result["rows"], "source")
+            def add_date_coverage():
+                # Do this after the existing report queries. If the yearly
+                # distinct-day read times out, don't sacrifice valid totals,
+                # source attribution or destination detail.
+                result["date_coverage"] = coverage_from_buckets(db, start, stop, period, kind, source, result["buckets"])
             if kind != "host" and (kind != "app" or not source):
+                add_date_coverage()
                 return result
             if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='bandwidth_destinations' AND type='table'").fetchone():
+                add_date_coverage()
                 return result
             owner = "@host:" + source if kind == "host" else source
             all_host = kind == "host" and not source
@@ -264,6 +308,7 @@ def report(path, day, period, kind, source="", page=1, *, overlays=None):
             result["destinations_limited"] = len(rows) > 100
             result["destinations_page"] = page
             add_ipinfo(db, result["destinations"], "ip")
+            add_date_coverage()
     except (OSError, sqlite3.Error):
         # Destination queries may time out on large imports; keep available period totals.
         # If the read failed before any period results, prefer available native data

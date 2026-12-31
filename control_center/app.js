@@ -545,6 +545,22 @@ async function loadBandwidth(section, {summary=false}={}) {
       state.textContent+=" · opgeslagen metingen, router momenteel niet beschikbaar";
     if(report.estimated_host_hours)
       state.textContent+=" · "+report.estimated_host_hours+" ontbrekende serveruren aangevuld met gemeten IP-verkeer (schatting, niet dubbel geteld)";
+    const coverage=kind==="compare"?report.date_coverage_by_source?.[compareSource]:report.date_coverage;
+    if(coverage?.status==="unavailable"){
+      state.textContent+=" · Datumdekking niet beschikbaar.";
+    }else if(coverage&&Number.isInteger(coverage.elapsed_days)&&Array.isArray(coverage.missing_dates)){
+      if(coverage.elapsed_days>0){
+        const missing=coverage.missing_dates;
+        state.textContent+=" · Metingen op "+coverage.observed_days+" van "+coverage.elapsed_days+" verstreken kalenderdagen.";
+        if(missing.length){
+          const details=element("details");
+          details.append(element("summary",missing.length+" "+(missing.length===1?"dag":"dagen")+" zonder opgeslagen meting"),
+            element("p","Geen opgeslagen meting betekent onbekend verkeer, niet nul. Een dag met een meting is niet noodzakelijk volledig."),
+            element("p",missing.join(", ")));
+          output.append(details);
+        }
+      }
+    }
     if(kind==="app"&&report.app_history_sources?.previous_app){
       state.textContent+=" · Inclusief eerdere appmetingen (onbevestigd), zonder dubbele uren per app";
     }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show dates with and without stored traffic observations in period reports without interpreting absent measurements as zero or claiming full hourly coverage. (#130)
+
 - Distinguish OpenWrt RPC and Bandwidth Monitor access/method errors, refresh the device session once, reject malformed samples without overwriting history, and show independent device collection diagnostics. (#132, #133, #135)
 - Preserve sanitized diagnostic reason changes for independent WAN/device and app collectors, including persistence errors; isolate malformed collector snapshots. (#24, #135)
 - Discover likely Home Assistant modem WAN counter sensors on demand, validate the suggested direction without automatically changing configuration, and record valid paired sensor deltas without bridging missing observations or mode changes. (#134)
