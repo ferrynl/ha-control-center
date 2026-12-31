@@ -824,7 +824,7 @@ async function loadSmart(section) {
   };
 
   function showFlag(value) {
-    return value === null ? "Unknown" : value ? "Yes" : "No";
+    return value == null ? "Unknown" : value ? "Yes" : "No";
   }
 
   async function check() {
@@ -842,7 +842,30 @@ async function loadSmart(section) {
       if (data.failed_devices > 0) {
         result.append(element("p", "Disk reads without metrics: " + data.failed_devices));
       }
+      const inventory = Array.isArray(data.inventory) ? data.inventory : [];
+      if (inventory.length) {
+        result.append(element("h4", "Detected disk hardware"));
+        const hardware = makeTable(["Disk", "Vendor / model", "Firmware", "Protocol", "Media",
+          "SMART supported", "SMART enabled", "Read result", "Read method"]);
+        const readStatus = {
+          reported: "Measurements received", unsupported: "No supported measurements returned",
+          permission_denied: "Access denied", timeout: "Timed out", command_failed: "Command failed",
+          invalid_output: "Invalid output", binary_missing: "smartctl unavailable",
+        };
+        for (const disk of inventory) {
+          const name = [disk.vendor, disk.model].filter(Boolean).join(" / ") || "Unknown";
+          const method = [disk.read_method, disk.exit_status == null ? null : "exit " + disk.exit_status].filter(Boolean).join(" · ");
+          const status = (readStatus[disk.read_status] || "Unknown")
+            + (disk.partial_read === true ? " · Partial read" : "");
+          addRow(hardware.rows, [disk.device, name, disk.firmware || "Unknown", disk.protocol?.toUpperCase() || "Unknown",
+            disk.rotational == null ? "Unknown" : disk.rotational ? "Rotational" : "Non-rotational",
+            showFlag(disk.smart_supported), showFlag(disk.smart_enabled), status,
+            method || "Unavailable"]);
+        }
+        result.append(hardware.wrapper);
+      }
       if (!data.devices.length) return;
+      result.append(element("h4", "SMART health measurements"));
       const table = makeTable(["Disk", "SMART", "Temperature", "Power-on hours", "Wear", "Media errors",
         "Reallocated sectors", "Pending sectors", "Uncorrectable sectors"]);
       function reading(value, suffix = "") {

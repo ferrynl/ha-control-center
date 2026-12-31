@@ -77,6 +77,141 @@ class SmartWorkerTests(unittest.TestCase):
                 self.assertEqual(rows, [])
                 self.assertNotIn("private", json.dumps(state))
 
+    def make_disk(self, name="sda", vendor="ATA"):
+        disk = self.root / name
+        (disk / "device").mkdir(parents=True)
+        (disk / "queue").mkdir()
+        for path, value in (("device/vendor", vendor), ("device/model", "ShiJi 512GB"),
+                            ("device/rev", "V0414A0"), ("queue/rotational", "0")):
+            (disk / path).write_text(value + "\n", encoding="ascii")
+        return disk
+
+    def test_optional_unsupported_log_does_not_discard_real_ata_metrics(self):
+        self.make_disk()
+        calls = []
+
+        def run(args, **options):
+            calls.append(args)
+            return completed({
+                "model_name": "ShiJi 512GB", "firmware_version": "V0414A0",
+                "serial_number": "SECRET-SERIAL", "wwn": {"id": 123},
+                "device": {"protocol": "ATA", "name": "/dev/sda"},
+                "smart_support": {"available": True, "enabled": True},
+                "smartctl": {"messages": [{"string": "Optional error log not supported SECRET-RAW"}]},
+                "smart_status": {"passed": False}, "temperature": {"current": 36},
+                "power_on_time": {"hours": 15},
+                "ata_smart_attributes": {"table": [{"id": 5, "raw": {"value": 0}}]},
+            }, 12)  # SMART command bit plus reported failing health bit.
+
+        state, rows = collect(run, self.root, self.binary)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(state["reason"], "reported")
+        self.assertEqual(rows[0]["passed"], False)
+        self.assertEqual(rows[0]["temperature_c"], 36)
+        self.assertEqual(rows[0]["reallocated_sectors"], 0)
+        self.snapshot_with(state, rows)
+        report = read_snapshot(self.snapshot, now=STAMP + 1)
+        disk = report["inventory"][0]
+        self.assertEqual(disk["model"], "ShiJi 512GB")
+        self.assertEqual(disk["firmware"], "V0414A0")
+        self.assertEqual(disk["protocol"], "ata")
+        self.assertFalse(disk["rotational"])
+        self.assertTrue(disk["smart_supported"])
+        self.assertTrue(disk["smart_enabled"])
+        self.assertTrue(disk["partial_read"])
+        self.assertEqual(disk["exit_status"], 12)
+        self.assertNotIn("SECRET", self.snapshot.read_text())
+        self.assertNotIn("SECRET", json.dumps(report))
+
+    def test_known_ata_fallback_is_bounded_and_read_only(self):
+        self.make_disk()
+        calls = []
+
+        def run(args, **options):
+            calls.append(args)
+            self.assertEqual(options, {"capture_output": True, "timeout": 5, "check": False})
+            if len(calls) == 1:
+                return completed({"smartctl": {"messages": [{"string": "not supported"}]}}, 2)
+            return completed({"smart_status": {"passed": True}, "temperature": {"current": 37}})
+
+        state, rows = collect(run, self.root, self.binary)
+        self.assertEqual(calls, [[str(self.binary), "-a", "-j", "/dev/sda"],
+                                 [str(self.binary), "-a", "-j", "-d", "ata", "/dev/sda"]])
+        self.assertEqual(rows[0]["temperature_c"], 37)
+        self.assertEqual(state["inventory"][0]["initial_status"], "unsupported")
+        self.assertEqual(state["inventory"][0]["read_method"], "ata")
+
+    def test_nvme_fallback_and_unknown_ata_type_not_guessed(self):
+        self.make_disk("nvme0n1", "unknown")
+        self.make_disk("sda", "USB")
+        calls = []
+
+        def run(args, **options):
+            calls.append(args)
+            if "-d" in args:
+                return completed({"nvme_smart_health_information_log": {"temperature": 40, "media_errors": 0}})
+            return completed({}, 2)
+
+        state, rows = collect(run, self.root, self.binary)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(calls[1], [str(self.binary), "-a", "-j", "-d", "nvme", "/dev/nvme0n1"])
+        self.assertEqual(calls[2], [str(self.binary), "-a", "-j", "/dev/sda"])
+        self.assertEqual(rows[0]["media_errors"], 0)
+        self.assertEqual(state["failed_devices"], 1)
+        self.assertEqual(state["inventory"][1]["read_status"], "command_failed")
+
+    def test_identity_survives_permission_denial_and_disabled_smart_without_retry(self):
+        self.make_disk()
+        for payload, reason in (({"smartctl": {"messages": [{"string": "Permission denied"}]}}, "permission_denied"),
+                                ({"smart_support": {"available": True, "enabled": False}}, "unsupported")):
+            calls = []
+
+            def run(args, **options):
+                calls.append(args)
+                return completed(payload)
+
+            state, rows = collect(run, self.root, self.binary)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(rows, [])
+            self.snapshot_with(state, rows)
+            result = read_snapshot(self.snapshot, now=STAMP + 1)
+            self.assertEqual(result["reason"], reason)
+            self.assertEqual(result["devices"], [])
+            self.assertEqual(result["inventory"][0]["model"], "ShiJi 512GB")
+            self.assertEqual(result["inventory"][0]["read_status"], reason)
+            self.assertEqual(result["inventory"][0]["smart_enabled"], payload.get("smart_support", {}).get("enabled"))
+
+    def test_missing_binary_still_collects_non_health_hardware_identity(self):
+        self.make_disk()
+        state, rows = collect(sys_block=self.root, binary=self.root / "missing")
+        self.assertEqual(state["reason"], "binary_missing")
+        self.assertEqual(state["inventory"][0]["model"], "ShiJi 512GB")
+        self.assertEqual(rows, [])
+
+    def test_snapshot_sanitizes_identity_and_retains_legacy_compatibility(self):
+        state = {"reason": "unsupported", "device_count": 2, "binary_available": True, "inventory": [
+            {"device": "../../private", "model": "unsafe"},
+            {"device": "sda", "model": "ShiJi 512GB", "vendor": "<script>", "firmware": "x" * 81,
+             "serial_number": "PRIVATE-SECRET", "read_status": "reported", "protocol": "ATA",
+             "smart_supported": 1, "exit_status": -1, "read_method": "arbitrary"},
+            {"device": "sda", "model": "duplicate"},
+        ]}
+        self.snapshot_with(state, [])
+        report = read_snapshot(self.snapshot, now=STAMP + 1)
+        self.assertEqual(len(report["inventory"]), 1)
+        disk = report["inventory"][0]
+        self.assertEqual(disk["model"], "ShiJi 512GB")
+        self.assertEqual(disk["protocol"], "ata")
+        for key in ("vendor", "firmware", "smart_supported", "exit_status", "read_method"):
+            self.assertIsNone(disk[key])
+        self.assertEqual(disk["read_status"], "invalid_output")
+        self.assertNotIn("PRIVATE-SECRET", json.dumps(report))
+        self.assertEqual(read_snapshot(self.snapshot, now=STAMP + 901)["inventory"], [])
+        self.snapshot_with({"reason": "reported", "device_count": 1}, [{"device": "sda", "passed": True}])
+        legacy = read_snapshot(self.snapshot, now=STAMP + 1)
+        self.assertEqual(legacy["inventory"], [])
+        self.assertTrue(legacy["devices"][0]["passed"])
+
     def test_missing_binary_and_no_devices(self):
         self.assertEqual(collect(sys_block=self.root, binary=self.root / "missing")[0]["reason"], "binary_missing")
         self.assertEqual(collect(sys_block=self.root, binary=self.binary)[0]["reason"], "no_devices")
