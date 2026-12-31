@@ -56,7 +56,7 @@ def payload_identity(payload):
 def read_device(run, binary, name, method="auto"):
     # No shell, arbitrary arguments, configuration switches, or self-tests.
     args = [str(binary), "-a", "-j"]
-    if method in ("ata", "nvme"):
+    if method in ("ata", "nvme", "sat"):
         args.extend(["-d", method])
     args.append(str(Path("/dev") / name))
     try:
@@ -92,10 +92,11 @@ def collect(run=subprocess.run, sys_block=SYS_BLOCK, binary=SMARTCTL):
         identity = sys_identity(sys_block / name, name)
         hardware_protocol = identity.get("protocol")
         status, row, detail = read_device(run, binary, name)
+        auto_protocol = detail.get("protocol")
         identity.update({key: value for key, value in detail.items() if value is not None})
         method = "auto"
         initial = None
-        # One bounded fallback only when the protocol is known, never retry
+        # Bounded fallbacks only when the protocol is known; never retry
         # permission/timeout/invalid-output errors or enable SMART ourselves.
         known = identity.get("protocol")
         # smartctl may identify a SATA SSD as SCSI through the kernel transport.
@@ -109,6 +110,19 @@ def collect(run=subprocess.run, sys_block=SYS_BLOCK, binary=SMARTCTL):
             initial, method = status, known
             status, row, retry = read_device(run, binary, name, method)
             # Exit-status/partial-read flags describe the LAST attempt only.
+            for key in ("exit_status", "partial_read"):
+                identity.pop(key, None)
+            identity.update({key: value for key, value in retry.items() if value is not None})
+        # A known ATA disk reported through the SCSI layer may need SAT
+        # (SCSI-to-ATA translation) when native ATA open/IDENTIFY fails.
+        # Exactly one additional attempt for this observed hardware/exit case.
+        if (row is None and hardware_protocol == "ata" and auto_protocol == "scsi"
+                and method == "ata" and status == "command_failed"
+                and identity.get("exit_status") == 2
+                and identity.get("smart_supported") is not False
+                and identity.get("smart_enabled") is not False):
+            method = "sat"
+            status, row, retry = read_device(run, binary, name, method)
             for key in ("exit_status", "partial_read"):
                 identity.pop(key, None)
             identity.update({key: value for key, value in retry.items() if value is not None})
@@ -144,6 +158,11 @@ def parse_result(name, result):
         item["string"][:512].lower() for item in messages[:16]
         if isinstance(item, dict) and isinstance(item.get("string"), str)
     ) if isinstance(messages, list) else ""
+    # stderr can also carry access errors; classify bounded text locally,
+    # never include raw messages in the published snapshot.
+    stderr = getattr(result, "stderr", None)
+    if isinstance(stderr, bytes):
+        combined += " " + stderr[:8192].decode("utf-8", errors="replace").lower()
     denied = "permission denied" in combined or "operation not permitted" in combined
     unsupported = "unsupported" in combined or "not supported" in combined
     # Bits 0 and 1 are command-line/device-open failures. Bit 2 or an

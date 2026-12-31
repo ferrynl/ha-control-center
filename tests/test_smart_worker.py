@@ -200,6 +200,96 @@ class SmartWorkerTests(unittest.TestCase):
         self.assertEqual(state["inventory"][0]["read_method"], "ata")
         self.assertEqual(state["inventory"][0]["exit_status"], 0)
 
+    def test_scsi_auto_native_ata_open_failure_falls_back_to_sat(self):
+        self.make_disk()
+        calls = []
+
+        def run(args, **options):
+            calls.append(args)
+            self.assertEqual(options, {"capture_output": True, "timeout": 5, "check": False})
+            if len(calls) == 1:
+                return completed({"vendor": "ATA", "product": "ShiJi 512GB",
+                                  "revision": "4A0", "device": {"protocol": "SCSI"}})
+            if len(calls) == 2:
+                return completed({"device": {"protocol": "ATA"},
+                                  "smartctl": {"messages": [{"string": "Read Device Identity failed"}]}}, 2)
+            return completed({"device": {"protocol": "ATA"}, "serial_number": "PRIVATE-SERIAL",
+                              "smart_support": {"available": True, "enabled": True},
+                              "smart_status": {"passed": False}, "temperature": {"current": 36}}, 8)
+
+        state, rows = collect(run, self.root, self.binary)
+        self.assertEqual(calls, [[str(self.binary), "-a", "-j", "/dev/sda"],
+                                 [str(self.binary), "-a", "-j", "-d", "ata", "/dev/sda"],
+                                 [str(self.binary), "-a", "-j", "-d", "sat", "/dev/sda"]])
+        self.assertEqual(state["reason"], "reported")
+        self.assertEqual(state["failed_devices"], 0)
+        self.assertEqual(rows[0]["temperature_c"], 36)
+        self.assertFalse(rows[0]["passed"])
+        self.snapshot_with(state, rows)
+        report = read_snapshot(self.snapshot, now=STAMP + 1)
+        disk = report["inventory"][0]
+        self.assertEqual(disk["protocol"], "ata")
+        self.assertEqual(disk["read_method"], "sat")
+        self.assertEqual(disk["exit_status"], 8)
+        self.assertTrue(disk["smart_enabled"])
+        self.assertEqual(disk["initial_status"], "unsupported")
+        self.assertNotIn("PRIVATE-SERIAL", self.snapshot.read_text())
+
+    def test_sat_failure_is_final_and_does_not_invent_health(self):
+        self.make_disk()
+        calls = []
+
+        def run(args, **options):
+            calls.append(args)
+            if len(calls) == 1:
+                return completed({"device": {"protocol": "SCSI"}})
+            if len(calls) == 2:
+                return completed({"device": {"protocol": "ATA"}}, 2)
+            return completed({"smartctl": {"messages": [{"string": "Permission denied PRIVATE"}]}}, 2)
+
+        state, rows = collect(run, self.root, self.binary)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(rows, [])
+        self.assertEqual(state["reason"], "permission_denied")
+        self.assertEqual(state["failed_devices"], 1)
+        disk = state["inventory"][0]
+        self.assertEqual(disk["read_method"], "sat")
+        self.assertEqual(disk["exit_status"], 2)
+        self.assertIsNone(disk["smart_supported"])
+        self.assertIsNone(disk["smart_enabled"])
+        self.assertNotIn("PRIVATE", json.dumps(state))
+
+    def test_sat_retry_excludes_other_failures_and_unconfirmed_ata_hardware(self):
+        disk = self.make_disk()
+        cases = [
+            ("ATA", "SCSI", {"smartctl": {"messages": [{"string": "Permission denied"}]}}, 2, b""),
+            ("ATA", "SCSI", {}, 2, b"Operation not permitted"),
+            ("ATA", "SCSI", {"smart_support": {"available": False}}, 2, b""),
+            ("ATA", "SCSI", {"smart_support": {"enabled": False}}, 2, b""),
+            ("ATA", "SCSI", {}, 1, b""),
+            ("ATA", "ATA", {}, 2, b""),
+            ("USB", "ATA", {}, 2, b""),
+        ]
+        for vendor, detected, payload, code, stderr in cases:
+            with self.subTest(vendor=vendor, detected=detected, payload=payload, code=code, stderr=stderr):
+                (disk / "device/vendor").write_text(vendor + "\n")
+                calls = []
+
+                def run(args, **options):
+                    calls.append(args)
+                    if len(calls) == 1:
+                        return completed({"device": {"protocol": detected}})
+                    result = completed(payload, code)
+                    result.stderr = stderr
+                    return result
+
+                state, rows = collect(run, self.root, self.binary)
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(rows, [])
+                self.assertEqual(state["inventory"][0]["read_method"], "ata")
+                if stderr:
+                    self.assertEqual(state["reason"], "permission_denied")
+
     def test_nvme_fallback_and_unknown_ata_type_not_guessed(self):
         self.make_disk("nvme0n1", "unknown")
         self.make_disk("sda", "USB")
