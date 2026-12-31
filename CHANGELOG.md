@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [1.0.14](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.14)
+
 - Retain the independent ATA/NVMe hardware hint when smartctl reports SCSI without health metrics so the bounded read-only protocol fallback still runs. (#2)
 
 ## [1.0.13](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.13)
