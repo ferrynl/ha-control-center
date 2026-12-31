@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Attempt a single fixed read-only SAT translation for independently identified ATA disks reported as SCSI when native ATA open/IDENTIFY fails; retain explicit access errors and distinguish the device-open exit code from actual SMART health. (#2)
+
 ## [1.0.14](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.14)
 
 - Retain the independent ATA/NVMe hardware hint when smartctl reports SCSI without health metrics so the bounded read-only protocol fallback still runs. (#2)

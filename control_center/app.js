@@ -855,7 +855,9 @@ async function loadSmart(section) {
         for (const disk of inventory) {
           const name = [disk.vendor, disk.model].filter(Boolean).join(" / ") || "Unknown";
           const method = [disk.read_method, disk.exit_status == null ? null : "exit " + disk.exit_status].filter(Boolean).join(" · ");
-          const status = (readStatus[disk.read_status] || "Unknown")
+          const status = (disk.read_status === "command_failed" && disk.exit_status === 2
+            ? "Device open/IDENTIFY failed (or low-power mode)"
+            : readStatus[disk.read_status] || "Unknown")
             + (disk.partial_read === true ? " · Partial read" : "");
           addRow(hardware.rows, [disk.device, name, disk.firmware || "Unknown", disk.protocol?.toUpperCase() || "Unknown",
             disk.rotational == null ? "Unknown" : disk.rotational ? "Rotational" : "Non-rotational",
