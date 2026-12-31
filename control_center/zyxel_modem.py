@@ -65,6 +65,60 @@ def read_counter(entity):
     return counter_bytes(state, entity)
 
 
+DISCOVERY_LIMIT = 4 * 1024 * 1024
+DIRECTION_WORDS = {"rx": {"rx", "download", "received", "receive", "downstream"},
+                   "tx": {"tx", "upload", "sent", "transmit", "upstream"}}
+WAN_WORDS = {"wan", "modem", "router", "zyxel", "cellular"}
+
+
+def sensor_candidates(states):
+    """Suggest likely cumulative WAN sensors; never return raw states/attributes."""
+    if not isinstance(states, list) or len(states) > 50_000:
+        return {"status": "unavailable", "rx": [], "tx": []}
+    candidates = {"rx": [], "tx": []}
+    seen = set()
+    for state in states:
+        if not isinstance(state, dict):
+            continue
+        entity = state.get("entity_id")
+        attributes = state.get("attributes")
+        if (not isinstance(entity, str) or len(entity) > 160 or not ENTITY.fullmatch(entity)
+                or entity in seen or not isinstance(attributes, dict)):
+            continue
+        unit = attributes.get("unit_of_measurement")
+        if not isinstance(unit, str) or unit not in UNITS:
+            continue
+        if attributes.get("state_class") not in ("total", "total_increasing"):
+            continue
+        words = set(entity.removeprefix("sensor.").split("_"))
+        if not words & WAN_WORDS:
+            continue
+        directions = [direction for direction, markers in DIRECTION_WORDS.items() if words & markers]
+        if len(directions) != 1:
+            continue
+        direction = directions[0]
+        if len(candidates[direction]) >= 64:
+            continue
+        seen.add(entity)
+        try:
+            counter_bytes(state, entity)
+            status = "reported"
+        except ValueError:
+            status = "unavailable"
+        candidates[direction].append({"entity": entity, "unit": unit, "status": status})
+    return {"status": "reported", **{direction: sorted(rows, key=lambda row: row["entity"])
+                                      for direction, rows in candidates.items()}}
+
+
+def discover_sensors():
+    try:
+        # Fixed HA Core endpoint, bounded response. No raw state values or names exposed.
+        states = get_json("/core/api/states", None, max_bytes=DISCOVERY_LIMIT)
+    except (OSError, ValueError, RecursionError):
+        states = None
+    return sensor_candidates(states)
+
+
 def modem_reading(settings):
     download = normalize_entity(settings.get("modem_download_entity", ""), "modem_download_entity")
     upload = normalize_entity(settings.get("modem_upload_entity", ""), "modem_upload_entity")

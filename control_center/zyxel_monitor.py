@@ -1,5 +1,7 @@
 """Optional direct Zyxel monitor; never exports credentials or raw modem responses."""
 import os
+import hashlib
+import secrets
 import ipaddress
 import sqlite3
 from threading import Event
@@ -15,7 +17,7 @@ def config():
     ip=ipaddress.ip_address(url.hostname)
     if not isinstance(ip,ipaddress.IPv4Address) or not any(ip in ipaddress.ip_network(n) for n in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")):raise ValueError()
     return {"upstream_modem_ip":address,"zyxel_username":os.environ.get("CC_ZYXEL_USERNAME",""),"zyxel_password":os.environ.get("CC_ZYXEL_PASSWORD","")}
-def sample(client, *, diagnostics=True, history=None):
+def sample(client, *, diagnostics=True, history=None, generation=""):
     try:
         rows=client.readings(diagnostics=diagnostics)
         now = datetime.now().astimezone()
@@ -27,7 +29,7 @@ def sample(client, *, diagnostics=True, history=None):
             try:
                 # The full source is used only as a private baseline key.
                 history.record(now, [(name, name, rx, tx, source)
-                                     for name, _, source, _, rx, tx in rows])
+                                     for name, _, source, _, rx, tx in rows], generation)
                 snapshot["persistence"] = "recorded"
             except (OSError, sqlite3.Error):
                 snapshot["persistence"] = "storage_error"
@@ -39,9 +41,13 @@ def sample(client, *, diagnostics=True, history=None):
     except (OSError, TypeError, AttributeError, RecursionError):
         return {"status": "unavailable", "interfaces": [], "reason": "De Zyxel-API kon niet worden uitgelezen."}
 class SensorModem:
-    def __init__(self, settings):
+    def __init__(self, settings, history=None):
         self.settings = settings
+        self.history = history
         self.last_success = {}
+        # A changed configuration or interrupted observation must not bridge other
+        # measurement modes or silently backfill unobserved intervals.
+        self.generation = secrets.token_hex(16)
 
     def sample(self):
         readings = {"name": "Home Assistant WAN-sensoren"}
@@ -60,13 +66,30 @@ class SensorModem:
                 "last_success": self.last_success.get(direction),
                 "reason": errors.get(direction),
             }
-        return {
+        now = datetime.now().astimezone()
+        result = {
             "status": ("unavailable", "partial", "reported")[2 - len(errors)],
-            "checked_at": datetime.now(timezone.utc).isoformat(),
+            "checked_at": now.isoformat(),
             "interfaces": [readings] if len(errors) < 2 else [],
             "sensor_errors": errors,
             "sensors": sensors,
         }
+        if errors:
+            self.generation = secrets.token_hex(16)
+            result["persistence"] = "incomplete_sample"
+        elif self.history is not None:
+            # Hash identifiers for the local baseline; never expose sensor IDs as
+            # historical labels or add cumulative counters directly to totals.
+            pair = (self.settings["modem_download_entity"], self.settings["modem_upload_entity"])
+            identity = hashlib.sha256(repr(pair).encode()).hexdigest()
+            try:
+                self.history.record(now, [("Home Assistant WAN-sensoren", "Home Assistant WAN-sensoren",
+                                           readings["rx"], readings["tx"], identity)], self.generation)
+                result["persistence"] = "recorded"
+            except (OSError, sqlite3.Error):
+                self.generation = secrets.token_hex(16)
+                result["persistence"] = "storage_error"
+        return result
 
 
 class ZyxelMonitor:
@@ -90,11 +113,12 @@ class ZyxelMonitor:
                     self.snapshot = {"status": "not_configured", "interfaces": []}
                 else:
                     if client is None or settings != previous:
-                        factory = SensorModem if "modem_download_entity" in settings else DirectZyxel
-                        client = factory(settings)
+                        client = (SensorModem(settings, self.history) if "modem_download_entity" in settings
+                                  else DirectZyxel(settings))
+                        generation = secrets.token_hex(16)
                         previous = settings
                     self.snapshot = (client.sample() if isinstance(client, SensorModem)
-                                     else sample(client, history=self.history))
+                                     else sample(client, history=self.history, generation=generation))
             except (OSError, ValueError, TypeError, RecursionError):
                 client = previous = None
                 self.snapshot = {"status": "invalid_configuration", "interfaces": []}

@@ -97,3 +97,50 @@ class SensorModemTests(unittest.TestCase):
         self.assertEqual(result["interfaces"], [])
         self.assertIsNone(result["sensors"]["rx"]["last_success"])
         self.assertIsNone(result["sensors"]["tx"]["last_success"])
+
+class SensorDiscoveryAndHistoryTests(unittest.TestCase):
+    def test_discovery_only_returns_likely_cumulative_wan_direction_and_unit(self):
+        from control_center.zyxel_modem import sensor_candidates, discover_sensors
+        def state(entity, unit="GiB", cls="total_increasing", value="10"):
+            return {"entity_id": entity, "state": value, "attributes": {
+                "unit_of_measurement": unit, "state_class": cls, "friendly_name": "secret-label"}}
+        states = [
+            state("sensor.zyxel_wan_bytes_received"),
+            state("sensor.modem_tx", value="unavailable"),
+            state("sensor.router_rx_speed", "MB/s"),
+            state("sensor.router_rx_tx"), state("sensor.room_rx"),
+            state("sensor.modem_rx_rate", cls="measurement"),
+            state("sensor.modem_rx", cls="total", value="secret-value"),
+            {"entity_id": [], "attributes": {}},
+        ]
+        with patch("control_center.zyxel_modem.get_json", return_value=states) as get:
+            result = discover_sensors()
+            get.assert_called_once_with("/core/api/states", None, max_bytes=4*1024*1024)
+        self.assertEqual([x["entity"] for x in result["rx"]],
+                         ["sensor.modem_rx", "sensor.zyxel_wan_bytes_received"])
+        self.assertEqual(result["tx"], [{"entity": "sensor.modem_tx", "unit": "GiB", "status": "unavailable"}])
+        self.assertNotIn("secret", str(result))
+        self.assertEqual(sensor_candidates(None)["status"], "unavailable")
+
+    def test_sensor_history_recovery_reset_and_config_switch_do_not_double_count(self):
+        settings = {"modem_download_entity": "sensor.modem_rx", "modem_upload_entity": "sensor.modem_tx"}
+        start = datetime(2026, 12, 27, 8).astimezone()
+        with TemporaryDirectory() as work:
+            history = NativeTrafficHistory(Path(work) / "modem.sqlite", "modem")
+            modem = SensorModem(settings, history)
+            with patch("control_center.zyxel_monitor.read_counter", side_effect=[
+                100, 200, 125, 230, 150, ValueError("unavailable"), 160, 260, 165, 270,
+                2, 3, 5, 7, 1000, 1000, 1005, 1010,
+            ]), patch("control_center.zyxel_monitor.datetime") as clock:
+                for index in range(9):
+                    if index == 7:
+                        # Emulate a mode/configuration change by rebuilding the sensor collector.
+                        modem = SensorModem(settings, history)
+                    clock.now.return_value = start + timedelta(minutes=index)
+                    result = modem.sample()
+                    self.assertEqual(result["persistence"], "incomplete_sample" if index == 2 else "recorded")
+            buckets = history.report(start.date(), "day")["buckets"]
+            self.assertEqual(sum(row["rx"] for row in buckets), 38)
+            self.assertEqual(sum(row["tx"] for row in buckets), 54)
+            # Old readings and sensor IDs are not mistaken for traffic increments.
+            self.assertNotIn("sensor.modem_rx", str(history.report(start.date(), "day")))

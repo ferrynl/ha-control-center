@@ -48,3 +48,38 @@ class BandwidthReportTests(unittest.TestCase):
             self.assertEqual(app["destinations"][0]["port"], -1)
             self.assertEqual(app["destinations"][0]["ipinfo"]["asn"], "AS15169")
             self.assertEqual(report(path, day, "day", "app", "example", page=2)["destinations"], [])
+
+    def test_coverage_dates_exclude_future_and_do_not_claim_day_completeness(self):
+        from datetime import date
+        from control_center.bandwidth_report import calendar_coverage
+        result = calendar_coverage(date(2026, 12, 19), date(2026, 12, 26),
+                                   ["2026-12-19", "2026-12-21"], today=date(2026, 12, 22))
+        self.assertEqual(result["elapsed_days"], 4)
+        self.assertEqual(result["observed_days"], 2)
+        self.assertEqual(result["missing_dates"], ["2026-12-20", "2026-12-22"])
+        self.assertIn("not complete hourly coverage", result["scope"])
+
+    def test_combined_periods_show_actual_gap_dates_including_year_view(self):
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "old.sqlite3"
+            native = Path(work) / "new.sqlite3"
+            from control_center.native_traffic import NativeTrafficHistory
+            for source, rows in [(path, [("2026-12-17T00", "host", "eth0", "Server", 0, 0)]),
+                                 (native, [("2026-12-22T01", "host", "eth0", "Server", 10, 5)])]:
+                with closing(sqlite3.connect(source)) as db, db:
+                    NativeTrafficHistory(source, "host").prepare(db)
+                    db.executemany("INSERT INTO bandwidth_traffic VALUES (?,?,?,?,?,?)", rows)
+            original = path.read_bytes()
+            day = date(2026, 12, 22)
+            overlays = [(native, "host")]
+            for period in ("month", "year"):
+                result = report(path, day, period, "host", overlays=overlays)
+                coverage = result["date_coverage"]
+                self.assertEqual(coverage["observed_days"], 2)
+                self.assertIn("2026-12-19", coverage["missing_dates"])
+                self.assertNotIn("2026-12-17", coverage["missing_dates"])
+                self.assertNotIn("2026-12-22", coverage["missing_dates"])
+                compare = report(path, day, period, "compare", overlays=overlays)
+                self.assertEqual(compare["date_coverage_by_source"]["host"], coverage)
+            self.assertEqual(report(path, day, "day", "host", overlays=overlays)["date_coverage"]["observed_days"], 1)
+            self.assertEqual(path.read_bytes(), original)

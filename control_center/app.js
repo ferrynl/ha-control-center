@@ -545,6 +545,22 @@ async function loadBandwidth(section, {summary=false}={}) {
       state.textContent+=" · opgeslagen metingen, router momenteel niet beschikbaar";
     if(report.estimated_host_hours)
       state.textContent+=" · "+report.estimated_host_hours+" ontbrekende serveruren aangevuld met gemeten IP-verkeer (schatting, niet dubbel geteld)";
+    const coverage=kind==="compare"?report.date_coverage_by_source?.[compareSource]:report.date_coverage;
+    if(coverage?.status==="unavailable"){
+      state.textContent+=" · Datumdekking niet beschikbaar.";
+    }else if(coverage&&Number.isInteger(coverage.elapsed_days)&&Array.isArray(coverage.missing_dates)){
+      if(coverage.elapsed_days>0){
+        const missing=coverage.missing_dates;
+        state.textContent+=" · Metingen op "+coverage.observed_days+" van "+coverage.elapsed_days+" verstreken kalenderdagen.";
+        if(missing.length){
+          const details=element("details");
+          details.append(element("summary",missing.length+" "+(missing.length===1?"dag":"dagen")+" zonder opgeslagen meting"),
+            element("p","Geen opgeslagen meting betekent onbekend verkeer, niet nul. Een dag met een meting is niet noodzakelijk volledig."),
+            element("p",missing.join(", ")));
+          output.append(details);
+        }
+      }
+    }
     if(kind==="app"&&report.app_history_sources?.previous_app){
       state.textContent+=" · Inclusief eerdere appmetingen (onbevestigd), zonder dubbele uren per app";
     }
@@ -2084,6 +2100,42 @@ async function connectionEditor(section,kind,title){
   const direct=fields(directFields);
   const sensors=kind==="modem"?fields([["download","Downloadsensor","text","sensor.modem_bytes_received"],
     ["upload","Uploadsensor","text","sensor.modem_bytes_sent"]]):null;
+  if(sensors){
+    const discover=element("button","WAN-sensoren zoeken");
+    discover.type="button";
+    const suggestions=element("div");
+    const result=element("p");
+    result.setAttribute("role","status");
+    sensors.append(discover,result,suggestions);
+    discover.addEventListener("click",async()=>{
+      discover.disabled=true;
+      suggestions.replaceChildren();
+      result.textContent="Home Assistant-sensoren zoeken…";
+      try{
+        const response=await fetch("api/network/collector-action",{method:"POST",
+          headers:{"X-CC-Network":"discover-sensors"},signal:AbortSignal.timeout(15000)});
+        if(response.status===429){result.textContent="Wacht een minuut voordat je opnieuw zoekt.";return;}
+        if(!response.ok)throw Error();
+        const data=await response.json();
+        if(data.status!=="reported"){result.textContent="Sensorlijst niet beschikbaar. Vul de sensor-ID’s handmatig in.";return;}
+        result.textContent="Mogelijke cumulatieve WAN-tellers. Controleer de richting en meetbron voordat je opslaat.";
+        for(const [direction,key,label] of [["rx","download","Download"],["tx","upload","Upload"]]){
+          const rows=Array.isArray(data[direction])?data[direction]:[];
+          if(!rows.length){suggestions.append(element("p","Geen passende "+label.toLowerCase()+"sensor gevonden."));continue;}
+          const select=element("select");
+          const placeholder=element("option","Kies een "+label.toLowerCase()+"sensor…");
+          placeholder.value="";select.append(placeholder);
+          for(const row of rows){
+            const option=element("option",row.entity+" · "+row.unit+(row.status==="reported"?"":" · tijdelijk niet beschikbaar"));
+            option.value=row.entity;select.append(option);
+          }
+          select.addEventListener("change",()=>{if(select.value)inputs[key].value=select.value;});
+          suggestions.append(field(label+"suggesties",select));
+        }
+      }catch{result.textContent="Sensoren zoeken mislukt; handmatige invoer blijft mogelijk.";}
+      finally{discover.disabled=false;}
+    });
+  }
   const note=element("p");
   const save=element("button","Instellingen opslaan");
   save.type="submit";
@@ -2329,9 +2381,28 @@ async function loadNetwork(section){
         invalid_session:"OpenWrt geeft geen bruikbare sessie terug.",
         interface_down:"De ingestelde WAN-interface is niet actief.",
         invalid_counters:"De WAN-interface levert geen bruikbare tellers.",
+        method_missing:"De gevraagde OpenWrt RPC-methode is niet beschikbaar.",
         invalid_response:"WAN-tellers konden niet worden gelezen."
       }[value.reason]||""));
       card.append(networkLink("OpenWrt-instellingen","network-settings"));
+    }
+    if(label==="OpenWrt-router"&&value?.device_diagnostics){
+      const d=value.device_diagnostics;
+      const descriptions={reported:"Apparaattellers beschikbaar",no_devices:"Geen apparaattellers ontvangen",
+        not_configured:"Apparaatmeting niet ingesteld",invalid_configuration:"Configuratie ongeldig"};
+      card.append(element("p","Bandwidth Monitor: "+(descriptions[d.status]||"Apparaatmeting niet beschikbaar")));
+      if(d.reason)card.append(element("p",({
+        access_denied:"Toegang tot de Bandwidth Monitor geweigerd. Controleer het routeraccount en de leesrechten.",
+        method_missing:"De Bandwidth Monitor-aanroep ontbreekt. Controleer de LuCI-pakketten.",
+        no_period:"Geen boekhoudperiode gevonden. Controleer nlbwmon.",
+        invalid_counters:"Ongeldige of onvolledige apparaattellers; nieuwe opslag overgeslagen.",
+        history_write:"Apparaatverkeer kon niet worden opgeslagen.",
+        timeout:"Bandwidth Monitor reageert niet.",
+        invalid_response:"Ongeldig antwoord van Bandwidth Monitor."
+      }[d.reason]||"Bandwidth Monitor-fout")+(d.access_stage?" ("+d.access_stage+")":"")));
+      const last=Date.parse(d.last_recorded);
+      card.append(element("p",Number.isFinite(last)?"Laatste opgeslagen apparaatsample "+new Date(last).toLocaleString():"Nog geen apparaatsample opgeslagen in deze monitorsessie"));
+      if(d.period)card.append(element("p","Boekhoudperiode: "+d.period));
     }
     if(label==="OpenWrt-router"&&value?.status==="reported"){
       card.append(element("p","Cumulatieve WAN-tellers"),element("p","Download "+trafficBytes(value.rx)+" · Upload "+trafficBytes(value.tx)));
@@ -2470,11 +2541,27 @@ async function loadIncidents(section){
     for(const row of traffic.entries||[])addRow(history.rows,[row.source,labels[row.status]||statusText(row.status),
       row.last_hour||"—",String(row.rows_today??"—"),String(row.hours_today??"—")]);
     if(traffic.wan_persistence==="storage_error")section.append(element("p","OpenWrt is bereikbaar, maar verkeer opslaan is mislukt."));
+    if(traffic.modem_persistence==="storage_error")section.append(element("p","Modem is bereikbaar, maar verkeer opslaan is mislukt."));
+    if(traffic.modem_persistence==="incomplete_sample")section.append(element("p","Modemmeting is onvolledig; geen verkeer opgeslagen."));
     const download=element("a","Diagnostiek downloaden (JSON)");
     download.href="api/bandwidth/diagnostics.json";
     section.append(history.wrapper,download);
   }else section.append(element("p","Verkeersdiagnostiek niet beschikbaar."));
 
+  const refresh=element("button","OpenWrt en modem opnieuw meten");
+  const refreshResult=element("p");
+  refreshResult.setAttribute("role","status");
+  refresh.addEventListener("click",async()=>{
+    refresh.disabled=true;
+    try{
+      const response=await fetch("api/network/collector-action",{method:"POST",
+        headers:{"X-CC-Network":"refresh"},signal:AbortSignal.timeout(10000)});
+      refreshResult.textContent=response.status===202?"Nieuwe meting aangevraagd. Open deze pagina opnieuw voor het resultaat.":
+        response.status===429?"Wacht een minuut voordat je opnieuw meet.":"Meting aanvragen mislukt.";
+    }catch{refreshResult.textContent="Meting aanvragen mislukt.";}
+    finally{refresh.disabled=false;}
+  });
+  section.append(refresh,refreshResult);
   if(data.bandwidth_import_active&&data.entries.some(row=>
     ["Bandwidth","Network"].includes(row.source)&&row.status==="unavailable")){
     section.append(element("p","De geïmporteerde verkeershistorie is actief. Live HA Bandwidth-sensoren leveren momenteel geen metingen."),
@@ -2499,11 +2586,12 @@ async function loadIncidents(section){
   function render(){
     const matches=row=>(!source.value||source.value===row.source)&&
       (filter.value!=="attention"||row.status!=="reported");
-    const current=makeTable(["Source","Status","Checked at"]);
-    for(const row of data.entries.filter(matches))addRow(current.rows,[row.source,statusText(row.status),Number.isFinite(Date.parse(row.checked_at))?new Date(row.checked_at).toLocaleString():"—"]);
+    const details=row=>[row.reason,row.access_stage,row.protocol,row.code].filter(x=>x!==null&&x!==undefined&&x!=="").join(" · ")||"—";
+    const current=makeTable(["Source","Status","Diagnostic","Checked at"]);
+    for(const row of data.entries.filter(matches))addRow(current.rows,[row.source,statusText(row.status),details(row),Number.isFinite(Date.parse(row.checked_at))?new Date(row.checked_at).toLocaleString():"—"]);
     panel.replaceChildren(current.rows.children.length?current.wrapper:element("p","No collectors match the filters."));
-    const history=makeTable(["Source","New status","Time"]);
-    for(const row of samples.filter(matches))addRow(history.rows,[row.source,statusText(row.status),new Date(row.checked_at).toLocaleString()]);
+    const history=makeTable(["Source","New status","Diagnostic","Time"]);
+    for(const row of samples.filter(matches))addRow(history.rows,[row.source,statusText(row.status),details(row),new Date(row.checked_at).toLocaleString()]);
     timeline.replaceChildren(history.rows.children.length?history.wrapper:element("p",samples.length?
       "No saved changes match the filters.":data.history?.status==="reported"?"No observed changes yet.":"Saved status history is unavailable."));
   }
