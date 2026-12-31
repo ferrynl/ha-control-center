@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [1.0.13](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.13)
+
 - Show bounded disk model, firmware, protocol and SMART capability independently from health measurements; preserve usable readings when optional SMART logs are unsupported and retry a known ATA/NVMe protocol once using a fixed read-only command. Never expose disk serials or raw output. (#2)
 
 ## [1.0.12](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.12)
