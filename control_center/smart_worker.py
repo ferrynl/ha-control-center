@@ -90,6 +90,7 @@ def collect(run=subprocess.run, sys_block=SYS_BLOCK, binary=SMARTCTL):
     rows, inventory, failures = [], [], []
     for name in names[:MAX_DEVICES]:
         identity = sys_identity(sys_block / name, name)
+        hardware_protocol = identity.get("protocol")
         status, row, detail = read_device(run, binary, name)
         identity.update({key: value for key, value in detail.items() if value is not None})
         method = "auto"
@@ -97,6 +98,11 @@ def collect(run=subprocess.run, sys_block=SYS_BLOCK, binary=SMARTCTL):
         # One bounded fallback only when the protocol is known, never retry
         # permission/timeout/invalid-output errors or enable SMART ourselves.
         known = identity.get("protocol")
+        # smartctl may identify a SATA SSD as SCSI through the kernel transport.
+        # Keep the independent sysfs ATA/NVMe hint for a single explicit retry
+        # instead of losing it when the auto-detected protocol is SCSI.
+        if known not in ("ata", "nvme") and hardware_protocol in ("ata", "nvme"):
+            known = hardware_protocol
         if (row is None and status in ("unsupported", "command_failed")
                 and known in ("ata", "nvme") and identity.get("smart_supported") is not False
                 and identity.get("smart_enabled") is not False):

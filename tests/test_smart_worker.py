@@ -141,6 +141,65 @@ class SmartWorkerTests(unittest.TestCase):
         self.assertEqual(state["inventory"][0]["initial_status"], "unsupported")
         self.assertEqual(state["inventory"][0]["read_method"], "ata")
 
+    def test_scsi_auto_detection_preserves_independent_ata_hardware_hint(self):
+        self.make_disk()
+        calls = []
+
+        def run(args, **options):
+            calls.append(args)
+            if len(calls) == 1:
+                return completed({
+                    "vendor": "ATA", "product": "ShiJi 512GB", "revision": "4A0",
+                    "device": {"protocol": "SCSI"}, "serial_number": "PRIVATE-SERIAL",
+                }, 0)
+            return completed({
+                "device": {"protocol": "ATA"},
+                "smart_support": {"available": True, "enabled": True},
+                "temperature": {"current": 36}, "smart_status": {"passed": True},
+            })
+
+        state, rows = collect(run, self.root, self.binary)
+        self.assertEqual(calls, [[str(self.binary), "-a", "-j", "/dev/sda"],
+                                 [str(self.binary), "-a", "-j", "-d", "ata", "/dev/sda"]])
+        self.assertEqual(state["reason"], "reported")
+        self.assertEqual(rows[0]["temperature_c"], 36)
+        disk = state["inventory"][0]
+        self.assertEqual(disk["protocol"], "ata")
+        self.assertEqual(disk["read_method"], "ata")
+        self.assertEqual(disk["initial_status"], "unsupported")
+        self.assertTrue(disk["smart_supported"])
+        self.assertTrue(disk["smart_enabled"])
+        self.assertNotIn("PRIVATE-SERIAL", json.dumps(state))
+
+    def test_scsi_auto_detection_without_known_hardware_does_not_guess_ata(self):
+        self.make_disk(vendor="USB")
+        calls = []
+
+        def run(args, **options):
+            calls.append(args)
+            return completed({"device": {"protocol": "SCSI"}}, 0)
+
+        state, rows = collect(run, self.root, self.binary)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(rows, [])
+        self.assertEqual(state["inventory"][0]["protocol"], "scsi")
+        self.assertEqual(state["inventory"][0]["read_method"], "auto")
+
+    def test_scsi_auto_detection_with_ata_hint_stays_bounded_if_retry_fails(self):
+        self.make_disk()
+        calls = []
+
+        def run(args, **options):
+            calls.append(args)
+            return completed({"device": {"protocol": "SCSI"}}, 0)
+
+        state, rows = collect(run, self.root, self.binary)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(rows, [])
+        self.assertEqual(state["reason"], "unsupported")
+        self.assertEqual(state["inventory"][0]["read_method"], "ata")
+        self.assertEqual(state["inventory"][0]["exit_status"], 0)
+
     def test_nvme_fallback_and_unknown_ata_type_not_guessed(self):
         self.make_disk("nvme0n1", "unknown")
         self.make_disk("sda", "USB")
