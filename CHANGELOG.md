@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [1.0.12](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.12)
+
 - Show dates with and without stored traffic observations in period reports without interpreting absent measurements as zero or claiming full hourly coverage. (#130)
 
 - Distinguish OpenWrt RPC and Bandwidth Monitor access/method errors, refresh the device session once, reject malformed samples without overwriting history, and show independent device collection diagnostics. (#132, #133, #135)
