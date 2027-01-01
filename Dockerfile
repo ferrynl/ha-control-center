@@ -1,5 +1,5 @@
 # ARM64 Alpine mirrors lag the signed 3.25 BusyBox security backport.
-FROM python:3.13-alpine AS busybox-backport
+FROM python:3.15-alpine AS busybox-backport
 ARG TARGETARCH
 ENV ABUILD_USERDIR=/build/abuild-keys
 RUN mkdir /patched \
@@ -23,7 +23,7 @@ RUN mkdir /patched \
             -exec cp '{}' /patched/ ';'; \
     fi
 
-FROM python:3.13-alpine AS base
+FROM python:3.15-alpine AS base
 RUN --mount=from=busybox-backport,source=/patched,target=/patched,ro apk upgrade --no-cache \
     && (apk add --no-cache 'sqlite-libs>=3.54.1-r1' \
         || (printf '%s\n' '@sqlite-fix https://dl-cdn.alpinelinux.org/alpine/edge/main' >> /etc/apk/repositories \
@@ -90,7 +90,7 @@ RUN trivy --version
 USER 10001:10001
 ENTRYPOINT ["python", "-m", "control_center.cve_worker"]
 
-FROM python:3.13-alpine AS zyxel-runtime
+FROM python:3.15-alpine AS zyxel-runtime
 RUN python -m pip install --no-cache-dir --target /zyxel-runtime \
     "nr7101 @ https://codeload.github.com/zulufoxtrot/nr7101/tar.gz/7a697e4ca08fa99089316305f3aba8547edd957f#sha256=0e3514fa013d35d4126760dd86c144364afad4a1d7f0bb3741d727c1cc67ab52" \
     "requests>=2.34.2,<3" "urllib3>=2.8.0,<3" "pycryptodome>=3.23,<4"
