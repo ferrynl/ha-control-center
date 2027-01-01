@@ -191,7 +191,7 @@ def route(request):
         request.fulfill(json={"status": "reported", "checked_at": "2026-12-13T08:03:00+00:00",
             "backups": [{"date": "2026-12-12T08:00:00+00:00", "type": "full", "size_mb": 14136.2}]})
     elif name == "api/storage/smart":
-        request.fulfill(json={"reason": "permission_denied", "worker_alive": True,
+        request.fulfill(json={"reason": "permission_denied", "worker_alive": True, "sys_rawio": False,
                              "binary_available": True, "device_count": 1, "sampled_at": 1797148800,
                              "failed_devices": 1, "devices": [], "inventory": [{
                                  "device": "sda", "vendor": "ATA", "model": "ShiJi 512GB",
@@ -277,11 +277,13 @@ with sync_playwright() as p:
         navigate("storage")
         storage = page.locator("#module-storage")
         storage.get_by_role("button", name="Check collector status").click()
-        storage.get_by_text("The collector could not access a disk or its snapshot.").wait_for()
+        storage.get_by_text("Hardware or snapshot access denied. Check the isolated SMART worker permissions.", exact=True).wait_for()
+        assert storage.get_by_text("SMART worker CAP_SYS_RAWIO: No", exact=True).is_visible()
+        assert storage.get_by_text("Disk reads without metrics: 1", exact=True).is_visible()
         storage.get_by_role("heading", name="Detected disk hardware").wait_for()
         disk = storage.get_by_role("row").filter(has_text="ShiJi 512GB")
         assert disk.get_by_role("cell", name="V0414A0", exact=True).is_visible()
-        assert disk.get_by_role("cell", name="Access denied", exact=True).is_visible()
+        assert disk.get_by_role("cell", name="Hardware access denied", exact=True).is_visible()
         assert disk.get_by_role("cell", name="Non-rotational", exact=True).is_visible()
         assert storage.get_by_role("heading", name="SMART health measurements").count() == 0
         storage.get_by_role("img", name="Daily reported storage", exact=False).wait_for()

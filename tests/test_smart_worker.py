@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from control_center.evidence_io import read_evidence
 from control_center.smart_snapshot import read_snapshot
-from control_center.smart_worker import collect
+from control_center.smart_worker import collect, rawio_available
 
 STAMP = 1797148800
 
@@ -38,7 +38,7 @@ class SmartWorkerTests(unittest.TestCase):
             (self.root / name).mkdir()
 
         def run(args, **options):
-            self.assertEqual(args[:3], [str(self.binary), "-a", "-j"])
+            self.assertEqual(args[:3], [str(self.binary), "-a", "--json=o"])
             self.assertEqual(options["timeout"], 5)
             if args[3].endswith("nvme1n1"):
                 return completed({"serial_number": "private", "smart_status": {"passed": False},
@@ -135,8 +135,8 @@ class SmartWorkerTests(unittest.TestCase):
             return completed({"smart_status": {"passed": True}, "temperature": {"current": 37}})
 
         state, rows = collect(run, self.root, self.binary)
-        self.assertEqual(calls, [[str(self.binary), "-a", "-j", "/dev/sda"],
-                                 [str(self.binary), "-a", "-j", "-d", "ata", "/dev/sda"]])
+        self.assertEqual(calls, [[str(self.binary), "-a", "--json=o", "/dev/sda"],
+                                 [str(self.binary), "-a", "--json=o", "-d", "ata", "/dev/sda"]])
         self.assertEqual(rows[0]["temperature_c"], 37)
         self.assertEqual(state["inventory"][0]["initial_status"], "unsupported")
         self.assertEqual(state["inventory"][0]["read_method"], "ata")
@@ -159,8 +159,8 @@ class SmartWorkerTests(unittest.TestCase):
             })
 
         state, rows = collect(run, self.root, self.binary)
-        self.assertEqual(calls, [[str(self.binary), "-a", "-j", "/dev/sda"],
-                                 [str(self.binary), "-a", "-j", "-d", "ata", "/dev/sda"]])
+        self.assertEqual(calls, [[str(self.binary), "-a", "--json=o", "/dev/sda"],
+                                 [str(self.binary), "-a", "--json=o", "-d", "ata", "/dev/sda"]])
         self.assertEqual(state["reason"], "reported")
         self.assertEqual(rows[0]["temperature_c"], 36)
         disk = state["inventory"][0]
@@ -218,9 +218,9 @@ class SmartWorkerTests(unittest.TestCase):
                               "smart_status": {"passed": False}, "temperature": {"current": 36}}, 8)
 
         state, rows = collect(run, self.root, self.binary)
-        self.assertEqual(calls, [[str(self.binary), "-a", "-j", "/dev/sda"],
-                                 [str(self.binary), "-a", "-j", "-d", "ata", "/dev/sda"],
-                                 [str(self.binary), "-a", "-j", "-d", "sat", "/dev/sda"]])
+        self.assertEqual(calls, [[str(self.binary), "-a", "--json=o", "/dev/sda"],
+                                 [str(self.binary), "-a", "--json=o", "-d", "ata", "/dev/sda"],
+                                 [str(self.binary), "-a", "--json=o", "-d", "sat", "/dev/sda"]])
         self.assertEqual(state["reason"], "reported")
         self.assertEqual(state["failed_devices"], 0)
         self.assertEqual(rows[0]["temperature_c"], 36)
@@ -303,8 +303,8 @@ class SmartWorkerTests(unittest.TestCase):
 
         state, rows = collect(run, self.root, self.binary)
         self.assertEqual(len(calls), 3)
-        self.assertEqual(calls[1], [str(self.binary), "-a", "-j", "-d", "nvme", "/dev/nvme0n1"])
-        self.assertEqual(calls[2], [str(self.binary), "-a", "-j", "/dev/sda"])
+        self.assertEqual(calls[1], [str(self.binary), "-a", "--json=o", "-d", "nvme", "/dev/nvme0n1"])
+        self.assertEqual(calls[2], [str(self.binary), "-a", "--json=o", "/dev/sda"])
         self.assertEqual(rows[0]["media_errors"], 0)
         self.assertEqual(state["failed_devices"], 1)
         self.assertEqual(state["inventory"][1]["read_status"], "command_failed")
@@ -329,6 +329,67 @@ class SmartWorkerTests(unittest.TestCase):
             self.assertEqual(result["inventory"][0]["model"], "ShiJi 512GB")
             self.assertEqual(result["inventory"][0]["read_status"], reason)
             self.assertEqual(result["inventory"][0]["smart_enabled"], payload.get("smart_support", {}).get("enabled"))
+
+    def test_live_ata_permission_failure_from_original_text(self):
+        self.make_disk()
+        calls = []
+
+        def run(args, **options):
+            calls.append(args)
+            if len(calls) == 1:
+                return completed({"smartctl": {"output": [
+                    "Probable ATA device behind a SAT layer",
+                    "Try an additional '-d ata' or '-d sat' argument."]}}, 0)
+            return completed({"smartctl": {"output": [
+                "Read Device Identity failed: Permission denied", "SECRET-SERIAL"]}}, 2)
+
+        state, rows = collect(run, self.root, self.binary)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(rows, [])
+        self.assertEqual(state["reason"], "permission_denied")
+        self.assertEqual(state["inventory"][0]["read_method"], "ata")
+        self.assertNotIn("SECRET", json.dumps(state))
+
+    def test_plain_stderr_permission_error_is_not_invalid_output(self):
+        self.make_disk()
+
+        def run(args, **options):
+            return SimpleNamespace(stdout=b"", stderr=b"Operation not permitted PRIVATE", returncode=2)
+
+        state, rows = collect(run, self.root, self.binary)
+        self.assertEqual(state["reason"], "permission_denied")
+        self.assertEqual(rows, [])
+        self.assertNotIn("PRIVATE", json.dumps(state))
+
+    def test_sat_variants_are_bounded_and_stop_on_metrics(self):
+        self.make_disk()
+        calls = []
+
+        def run(args, **options):
+            calls.append(args)
+            if len(calls) == 1:
+                return completed({"device": {"protocol": "SCSI"}})
+            if len(calls) < 5:
+                return completed({}, 2)
+            return completed({"temperature": {"current": 42}}, 4)
+
+        state, rows = collect(run, self.root, self.binary)
+        self.assertEqual([args[4] for args in calls[1:]], ["ata", "sat", "sat,12", "sat,16"])
+        self.assertEqual(state["inventory"][0]["read_method"], "sat,16")
+        self.assertEqual(rows[0]["temperature_c"], 42)
+        self.assertTrue(state["inventory"][0]["partial_read"])
+        self.snapshot_with(state, rows)
+        self.assertEqual(read_snapshot(self.snapshot, now=STAMP)["inventory"][0]["read_method"], "sat,16")
+
+    def test_rawio_boolean_and_unknown_snapshot_compatibility(self):
+        status = self.root / "status"
+        for value, expected in (("a80425fb", False), ("a80625fb", True), ("invalid", None)):
+            status.write_text("CapEff: " + value + "\n")
+            self.assertIs(rawio_available(status), expected)
+        self.assertIsNone(rawio_available(self.root / "missing"))
+        for value, expected in ((True, True), (False, False), ("yes", None), (1, None)):
+            self.snapshot_with({"sys_rawio": value, "reason": "permission_denied", "device_count": 1}, [])
+            self.assertIs(read_snapshot(self.snapshot, now=STAMP)["sys_rawio"], expected)
 
     def test_missing_binary_still_collects_non_health_hardware_identity(self):
         self.make_disk()

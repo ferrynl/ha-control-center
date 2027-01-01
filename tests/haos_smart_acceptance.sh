@@ -32,4 +32,11 @@ result = read_snapshot(None, managed_directory=HAOS_SMART_DIRECTORY)
 assert result["reason"] == "no_devices", result
 assert result["binary_available"] is True, result
 assert result["devices"] == [], result
+assert result["sys_rawio"] is False, result
 PYCODE
+
+# Verify the isolated image can observe the single documented capability.
+# No host block devices, Docker socket or network are passed to this test.
+docker run --rm --network none --cap-drop ALL --cap-add SYS_RAWIO \
+  --security-opt no-new-privileges --entrypoint python "$image" \
+  -c 'from control_center.smart_worker import rawio_available; assert rawio_available() is True'

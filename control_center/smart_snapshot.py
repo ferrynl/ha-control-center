@@ -4,7 +4,7 @@ from pathlib import Path
 import time
 
 from .evidence_io import read_evidence
-from .smart_diagnostics import DEVICE, METRICS, diagnostic, metric, normalize_identity
+from .smart_diagnostics import DEVICE, METRICS, diagnostic, flag, metric, normalize_identity
 
 MAX_AGE = 900
 MAX_BYTES = 65536
@@ -74,6 +74,6 @@ def read_snapshot(path, now=None, *, managed_directory=None):
     report = diagnostic(True, True, state.get("binary_available"), state.get("device_count"), reason)
     failed = state.get("failed_devices")
     return {
-        **report, "sampled_at": stamp, "devices": devices, "inventory": inventory,
+        **report, "sys_rawio": flag(state.get("sys_rawio")), "sampled_at": stamp, "devices": devices, "inventory": inventory,
         "failed_devices": failed if type(failed) is int and 0 <= failed <= 8 else None,
     }

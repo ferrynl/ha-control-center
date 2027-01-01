@@ -814,7 +814,7 @@ async function loadSmart(section) {
     worker_missing: "Waiting for a collector snapshot.",
     binary_missing: "The collector could not find smartctl.",
     no_devices: "The collector found no supported disk devices.",
-    permission_denied: "The collector could not access a disk or its snapshot.",
+    permission_denied: "Hardware or snapshot access denied. Check the isolated SMART worker permissions.",
     timeout: "The collector timed out while reading a disk.",
     unsupported: "The disk or controller did not return supported SMART measurements.",
     invalid_output: "The collector returned incomplete or invalid data.",
@@ -836,6 +836,9 @@ async function loadSmart(section) {
       const state = element("p", "Enabled: " + showFlag(data.enabled) + " · Collector reporting: " + showFlag(data.worker_alive)
         + " · smartctl available: " + showFlag(data.binary_available) + " · Disks found: " + deviceCount);
       result.replaceChildren(message, state);
+      if (data.worker_alive === true) {
+        result.append(element("p", "SMART worker CAP_SYS_RAWIO: " + showFlag(data.sys_rawio)));
+      }
       if (data.sampled_at !== null) {
         result.append(element("p", "Last snapshot " + new Date(data.sampled_at * 1000).toLocaleString()));
       }
@@ -849,7 +852,7 @@ async function loadSmart(section) {
           "SMART supported", "SMART enabled", "Read result", "Read method"]);
         const readStatus = {
           reported: "Measurements received", unsupported: "No supported measurements returned",
-          permission_denied: "Access denied", timeout: "Timed out", command_failed: "Command failed",
+          permission_denied: "Hardware access denied", timeout: "Timed out", command_failed: "Command failed",
           invalid_output: "Invalid output", binary_missing: "smartctl unavailable",
         };
         for (const disk of inventory) {
