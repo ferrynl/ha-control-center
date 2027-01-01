@@ -47,8 +47,64 @@ PY
 verify
 test "$(sudo stat -c '%u:%g:%a' "$work/data/control-center")" = 10001:10001:700
 test "$(sudo stat -c '%u:%g:%a' "$work/data")" = 0:0:755
-docker restart "$app"
+# A Supervisor TCP watchdog needs no HTTP API access or extra privilege.
+# Exercise the exact listener from a non-ingress address, and ensure the
+# protected HTTP APIs remain forbidden.
+probe() {
+docker run --rm -i --network "$net" --ip 172.30.32.4 --user 10001:10001 --entrypoint python "$image" - "$1" <<'PY'
+import socket, sys, urllib.error, urllib.request
+expected = sys.argv[1]
+try:
+    with socket.create_connection(("172.30.32.3", 8099), timeout=3):
+        live = True
+except OSError:
+    live = False
+assert live == (expected == "up"), (expected, live)
+if live:
+    try:
+        urllib.request.urlopen("http://172.30.32.3:8099/api/security", timeout=3)
+    except urllib.error.HTTPError as error:
+        assert error.code == 403, error.code
+    else:
+        raise AssertionError("Non-ingress access unexpectedly allowed")
+PY
+}
+probe up
+# The web container without a Docker socket must report a missing socket,
+# not fabricate counters or require expanded privileges.
+docker exec -i --user 10001:10001 "$app" python - <<'PY'
+from concurrent.futures import ThreadPoolExecutor
+from control_center.docker_traffic import collect
+with ThreadPoolExecutor() as pool:
+    result = collect(pool)
+assert result["status"] == "docker_unavailable", result
+assert result["reason"] == "socket_missing", result
+assert "rows" not in result, result
+PY
+# Seed real device history in the persistent data directory with the router
+# collector disabled. Verify the stored data after stop/start.
+docker exec -i --user 10001:10001 "$app" python - <<'PY'
+from datetime import datetime, timedelta, timezone
+from control_center.native_traffic import NativeTrafficHistory
+history = NativeTrafficHistory("/data/control-center/router-device-traffic.sqlite3", "device")
+start = datetime.now(timezone.utc) - timedelta(seconds=60)
+history.record(start, [("fixture", "Fixture", 100, 25)], "period")
+history.record(start + timedelta(seconds=30), [("fixture", "Fixture", 140, 35)], "period")
+PY
+db="$work/data/control-center/router-device-traffic.sqlite3"
+before="$(sudo sha256sum "$db")"
+docker stop "$app" >/dev/null
+probe down
+docker start "$app" >/dev/null
 verify
+probe up
+test "$(sudo sha256sum "$db")" = "$before"
+docker exec -i --user 10001:10001 "$app" python - <<'PY'
+import sqlite3
+from contextlib import closing
+with closing(sqlite3.connect("file:/data/control-center/router-device-traffic.sqlite3?mode=ro", uri=True)) as db:
+    assert db.execute("SELECT SUM(rx), SUM(tx) FROM bandwidth_traffic WHERE source=?", ("fixture",)).fetchone() == (40, 10)
+PY
 docker exec --user 10001:10001 "$app" python -c 'from control_center.start import prepare_history_directory; prepare_history_directory()'
 # Repeat with Docker's default capability set, closer to Supervisor's launch.
 # The web process must still have no effective capabilities and no privilege gains.
