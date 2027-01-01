@@ -1775,7 +1775,9 @@ async function loadSecurity(section) {
   exportLink.href="api/security/diagnostics.json";
   const actions=element("div");
   actions.className="network-controls module-toolbar";
-  actions.append(exportLink);
+  const reportLink=element("a","Lokale CVE-gegevens downloaden (JSON)");
+  reportLink.href="api/security/report.json";
+  actions.append(exportLink,reportLink);
   const runtime=element("details");
   runtime.className="connection-settings";
   runtime.append(element("summary","Procesbeveiliging"));
