@@ -1,4 +1,7 @@
+import io
+import json
 import unittest
+from unittest.mock import Mock, patch
 from control_center.local_security_report import export_report
 from control_center.cve_trivy import SEVERITIES
 
@@ -34,6 +37,33 @@ class LocalSecurityReportTests(unittest.TestCase):
         row = self.make({"slug": "app", "running_identity": "matched",
                          "counts": dict.fromkeys(SEVERITIES, 0), "last_failure": "scanner_error"})
         self.assertTrue(row["previous_evidence_after_failure"])
+
+
+    def test_ingress_only_download_and_no_cache(self):
+        from control_center.server import Handler
+        for ip, expected in (("127.0.0.1", 403), ("172.30.32.2", 200)):
+            handler = Handler.__new__(Handler)
+            handler.client_address = (ip, 12345)
+            handler.path = "/api/security/report.json"
+            handler.wfile = io.BytesIO()
+            handler.send_error = Mock()
+            handler.send_response = Mock()
+            handler.send_header = Mock()
+            handler.end_headers = Mock()
+            with patch("control_center.server.read_cves", return_value={"status": "unavailable", "apps": []}), \
+                 patch("control_center.server.read_docker", return_value={"apps": []}):
+                handler.do_GET()
+            if expected == 403:
+                handler.send_error.assert_called_once_with(403)
+                self.assertEqual(handler.wfile.getvalue(), b"")
+            else:
+                handler.send_response.assert_called_once_with(200)
+                handler.send_header.assert_any_call("Cache-Control", "no-store")
+                handler.send_header.assert_any_call("Content-Disposition", 'attachment; filename="control-center-local-cve-report.json"')
+                report = json.loads(handler.wfile.getvalue())
+                self.assertEqual(report["scope"], "local_running_image_ids_only")
+                self.assertEqual(report["apps"], [])
+                self.assertEqual(report["status"], "unavailable")
 
 
 if __name__ == "__main__":
