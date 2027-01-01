@@ -3,6 +3,7 @@ import logging
 import json
 import re
 import os
+import platform
 import sqlite3
 from datetime import date, datetime, timezone
 from urllib.parse import parse_qs
@@ -23,6 +24,7 @@ from .monitor_history import MonitorHistory, RETENTION_SECONDS
 from .database_history import DatabaseHistory
 from .cve_inventory import correlate, export_csv, read as read_cves, search as search_cves
 from .cve_trivy import SEVERITIES
+from .local_security_report import export_report
 from .scan_control import MAX_COMMAND_BYTES, ask_managed_worker, valid_selection
 from .docker_storage import merge as merge_docker
 from .docker_snapshot import read_snapshot as read_docker
@@ -475,6 +477,16 @@ class Handler(BaseHTTPRequestHandler):
                 read_cves(os.environ.get("CC_CVE_SNAPSHOT")), read_docker(os.environ.get("CC_DOCKER_SNAPSHOT"))
             ))
             kind = "application/json"
+        elif path == "/api/security/report.json":
+            scan = correlate(
+                read_cves(os.environ.get("CC_CVE_SNAPSHOT"), details=True),
+                read_docker(os.environ.get("CC_DOCKER_SNAPSHOT")),
+            )
+            body = self.encode_json(export_report(
+                scan, version=VERSION, generated_at=datetime.now(timezone.utc).isoformat(),
+                host_architecture=platform.machine(),
+            ))
+            kind = "application/json"
         elif path == "/api/security/diagnostics.json":
             runtime = runtime_security()
             scan = correlate(
@@ -683,6 +695,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", kind + "; charset=utf-8")
         if path == "/api/security/diagnostics.json":
             self.send_header("Content-Disposition", 'attachment; filename="control-center-security-diagnostics.json"')
+        elif path == "/api/security/report.json":
+            self.send_header("Content-Disposition", 'attachment; filename="control-center-local-cve-report.json"')
         elif path == "/api/bandwidth/diagnostics.json":
             self.send_header("Content-Disposition", 'attachment; filename="control-center-traffic-diagnostics.json"')
         self.send_header("Content-Length", str(len(body)))
@@ -733,3 +747,4 @@ if __name__ == "__main__":
             Handler.router.refresh.set()
             for collector in collectors:
                 collector.join(12)
+
