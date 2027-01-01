@@ -14,6 +14,8 @@ from .smart_diagnostics import (
 SMARTCTL = Path("/usr/sbin/smartctl")
 SYS_BLOCK = Path("/sys/block")
 MAX_DEVICES = 8
+CAP_SYS_RAWIO = 17
+PROC_STATUS = Path("/proc/self/status")
 INTERVAL_SECONDS = 300
 
 
@@ -24,6 +26,18 @@ def sys_value(path):
         return raw.decode("ascii").strip() if len(raw) <= 128 else None
     except (OSError, UnicodeError):
         return None
+
+
+def rawio_available(path=PROC_STATUS):
+    """Report only the effective capability bit, not raw process metadata."""
+    try:
+        with path.open("rb") as stream:
+            for line in stream.read(16384).splitlines():
+                if line.startswith(b"CapEff:"):
+                    return bool(int(line.split(b":", 1)[1].strip(), 16) & (1 << CAP_SYS_RAWIO))
+    except (OSError, ValueError):
+        pass
+    return None
 
 
 def sys_identity(path, name):
@@ -55,8 +69,8 @@ def payload_identity(payload):
 
 def read_device(run, binary, name, method="auto"):
     # No shell, arbitrary arguments, configuration switches, or self-tests.
-    args = [str(binary), "-a", "-j"]
-    if method in ("ata", "nvme", "sat"):
+    args = [str(binary), "-a", "--json=o"]
+    if method in ("ata", "nvme", "sat", "sat,12", "sat,16"):
         args.extend(["-d", method])
     args.append(str(Path("/dev") / name))
     try:
@@ -71,17 +85,19 @@ def read_device(run, binary, name, method="auto"):
 
 
 def collect(run=subprocess.run, sys_block=SYS_BLOCK, binary=SMARTCTL):
+    rawio = rawio_available()
     available = binary.is_file() and os.access(binary, os.X_OK)
     try:
         # Sort the bounded set only after discovering eligible block device names.
         names = sorted(entry.name for entry in sys_block.iterdir() if DEVICE.fullmatch(entry.name))
     except PermissionError:
-        return diagnostic(True, True, available, reason="permission_denied"), []
+        return {**diagnostic(True, True, available, reason="permission_denied"), "sys_rawio": rawio}, []
     except OSError:
-        return diagnostic(True, True, available, reason="command_failed"), []
+        return {**diagnostic(True, True, available, reason="command_failed"), "sys_rawio": rawio}, []
 
     if not available:
         state = diagnostic(True, True, False, min(len(names), 256))
+        state["sys_rawio"] = rawio
         state["inventory"] = [normalize_identity({**sys_identity(sys_block / name, name),
                                                   "read_status": "binary_missing"})
                               for name in names[:MAX_DEVICES]]
@@ -115,17 +131,22 @@ def collect(run=subprocess.run, sys_block=SYS_BLOCK, binary=SMARTCTL):
             identity.update({key: value for key, value in retry.items() if value is not None})
         # A known ATA disk reported through the SCSI layer may need SAT
         # (SCSI-to-ATA translation) when native ATA open/IDENTIFY fails.
-        # Exactly one additional attempt for this observed hardware/exit case.
-        if (row is None and hardware_protocol == "ata" and auto_protocol == "scsi"
+        # At most three fixed SAT attempts for this observed hardware/exit case.
+        if (row is None and hardware_protocol == "ata" and (auto_protocol == "scsi" or detail.get("ata_hint") is True)
                 and method == "ata" and status == "command_failed"
                 and identity.get("exit_status") == 2
                 and identity.get("smart_supported") is not False
                 and identity.get("smart_enabled") is not False):
-            method = "sat"
-            status, row, retry = read_device(run, binary, name, method)
-            for key in ("exit_status", "partial_read"):
-                identity.pop(key, None)
-            identity.update({key: value for key, value in retry.items() if value is not None})
+            # Try only fixed SAT variants, and stop on explicit denial, timeout,
+            # unsupported/disabled SMART, usable metrics or other exit codes.
+            for method in ("sat", "sat,12", "sat,16"):
+                status, row, retry = read_device(run, binary, name, method)
+                for key in ("exit_status", "partial_read"):
+                    identity.pop(key, None)
+                identity.update({key: value for key, value in retry.items() if value is not None})
+                if (row is not None or status != "command_failed" or identity.get("exit_status") != 2
+                        or identity.get("smart_supported") is False or identity.get("smart_enabled") is False):
+                    break
         inventory.append(normalize_identity({**identity, "read_status": status, "read_method": method,
                                              "initial_status": initial}))
         if row is not None:
@@ -135,6 +156,7 @@ def collect(run=subprocess.run, sys_block=SYS_BLOCK, binary=SMARTCTL):
 
     reason = "reported" if rows else (failures[0] if failures else "no_devices")
     report = diagnostic(True, True, True, min(len(names), 256), reason)
+    report["sys_rawio"] = rawio
     report["failed_devices"] = len(failures)
     report["inventory"] = inventory
     return report, rows
@@ -142,27 +164,36 @@ def collect(run=subprocess.run, sys_block=SYS_BLOCK, binary=SMARTCTL):
 
 def parse_result(name, result):
     code = result.returncode
+    stderr = getattr(result, "stderr", b"")
+    error_text = stderr[:8192].decode("utf-8", errors="replace").lower() if isinstance(stderr, bytes) else ""
     if len(result.stdout) > 262144:
         return "invalid_output", None, {"exit_status": code}
     try:
         payload = json.loads(result.stdout)
     except (ValueError, RecursionError):
-        return "invalid_output", None, {"exit_status": code}
+        # smartctl or its wrapper can fail before emitting JSON.
+        error_text += " " + result.stdout[:8192].decode("utf-8", errors="replace").lower()
+        reason = "permission_denied" if ("permission denied" in error_text
+                                        or "operation not permitted" in error_text) else "invalid_output"
+        return reason, None, {"exit_status": code}
     if not isinstance(payload, dict):
         return "invalid_output", None, {"exit_status": code}
 
     identity = {**payload_identity(payload), "exit_status": code}
     details = payload.get("smartctl")
     messages = details.get("messages") if isinstance(details, dict) else None
+    original = details.get("output") if isinstance(details, dict) else None
     combined = " ".join(
         item["string"][:512].lower() for item in messages[:16]
         if isinstance(item, dict) and isinstance(item.get("string"), str)
     ) if isinstance(messages, list) else ""
-    # stderr can also carry access errors; classify bounded text locally,
-    # never include raw messages in the published snapshot.
-    stderr = getattr(result, "stderr", None)
-    if isinstance(stderr, bytes):
-        combined += " " + stderr[:8192].decode("utf-8", errors="replace").lower()
+    # --json=o includes original text even when the JSON messages array
+    # omits an IDENTIFY error. Never publish the raw output or serials.
+    if isinstance(original, list):
+        combined += " " + " ".join(line[:512].lower() for line in original[:64] if isinstance(line, str))
+    combined += " " + error_text
+    if "probable ata device behind a sat layer" in combined:
+        identity["ata_hint"] = True
     denied = "permission denied" in combined or "operation not permitted" in combined
     unsupported = "unsupported" in combined or "not supported" in combined
     # Bits 0 and 1 are command-line/device-open failures. Bit 2 or an

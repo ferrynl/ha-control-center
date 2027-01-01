@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## [1.0.16](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.16)
+
+- Surface SMART worker effective SYS_RAWIO capability and classify permission errors from bounded JSON, original diagnostic text and stderr without exposing raw output. (#2)
+- Keep ATA/SAT retries bounded and stop on explicit permission failures; never infer health from exit status alone. (#2)
+- Prepare the isolated HAOS companion for the documented SYS_RAWIO capability; actual SATA health measurement on the affected host remains to be verified. (#2)
+
 ## [1.0.15](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.15)
 
 - Reject OpenWrt device samples if the NLBWmon accounting period disappears or changes while reading counters. Retry without inventing traffic or erasing history. (#173)
