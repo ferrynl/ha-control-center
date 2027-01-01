@@ -162,6 +162,11 @@ def run(directory=DIRECTORY):
                 publish_owned(directory / SNAPSHOT, data)
             except OSError:
                 print("Could not publish Docker app traffic counters.", flush=True)
+            except Exception:
+                # A malformed response or unexpected worker failure must not
+                # terminate the independent Docker collector. The old snapshot
+                # expires naturally rather than publishing invented counters.
+                print("Docker app traffic collector failed; retrying.", flush=True)
             time.sleep(30)
 
 
