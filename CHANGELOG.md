@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## [1.0.15](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.15)
+
+- Reject OpenWrt device samples if the NLBWmon accounting period disappears or changes while reading counters. Retry without inventing traffic or erasing history. (#173)
+- Recover unexpected collector failures independently; keep Docker socket errors explicit and do not expand permissions. (#173)
+- Test TCP watchdog reachability without opening ingress APIs, missing Docker socket behavior, and preservation of real device history across container stop/start. The HA app catalogue will configure the documented TCP watchdog after the image is verified. (#173)
+- Cover year/month rollover, leap-day, DST and worker recovery with automated regressions. The reported HAOS shutdown cause remains unverified. (#173)
+
 - Attempt a single fixed read-only SAT translation for independently identified ATA disks reported as SCSI when native ATA open/IDENTIFY fails; retain explicit access errors and distinguish the device-open exit code from actual SMART health. (#2)
 
 ## [1.0.14](https://github.com/ferrynl/ha-control-center/releases/tag/v1.0.14)

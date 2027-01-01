@@ -96,7 +96,7 @@ def device_readings(client):
     except (OSError, ValueError):
         hosts = {}
     client.hosts = hosts_by_ip(hosts, client.settings["openwrt_url"])
-    def collect():
+    def current_period():
         periods = query_bandwidth(client.opener, url, client.session, PERIODS_COMMAND).get("periods")
         if not isinstance(periods, list) or len(periods) > 400:
             raise RouterRequestError("bandwidth_periods", "invalid_response", "json")
@@ -105,10 +105,16 @@ def device_readings(client):
         try:
             if any(not isinstance(item, str) or date.fromisoformat(item).isoformat() != item for item in periods):
                 raise ValueError
-            period = max(periods)
+            return max(periods)
         except ValueError:
             raise RouterRequestError("bandwidth_periods", "invalid_response", "json") from None
+    def collect():
+        period = current_period()
         report = query_bandwidth(client.opener, url, client.session, COUNTERS_COMMAND)
+        # The download query returns current counters, not a pinned period.
+        # Do not associate them with the wrong generation during rollover.
+        if current_period() != period:
+            raise RouterRequestError("bandwidth_periods", "period_changed", "json")
         try:
             readings = list(device_counters(report, {key.lower(): value for key, value in hosts.items()}))
         except (ValueError, TypeError):

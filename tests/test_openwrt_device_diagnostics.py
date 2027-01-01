@@ -38,7 +38,7 @@ class DeviceDiagnosticsTests(unittest.TestCase):
         client = Mock(settings=CONFIG, session="a"*32)
         client.call.return_value = {}
         with patch("control_center.router_traffic.query_bandwidth", side_effect=[
-            AccessDenied("bandwidth_periods", "http", 403), {"periods": ["2026-12-01"]}, TABLE,
+            AccessDenied("bandwidth_periods", "http", 403), {"periods": ["2026-12-01"]}, TABLE, {"periods": ["2026-12-01"]},
         ]):
             _, period, rows = device_readings(client)
         self.assertEqual(period, "2026-12-01")

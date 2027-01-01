@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from . import VERSION
 from .app_traffic import AppTraffic
+from .collector_recovery import run_monitor
 from .native_traffic import NativeTrafficHistory
 from .peer_traffic_worker import report_peers, trusted_history, EMBEDDED_SHARE, SHARE, DATABASE
 from .ipinfo import IPInfo
@@ -719,7 +720,7 @@ if __name__ == "__main__":
     logging.getLogger("control_center.router_monitor").setLevel(logging.INFO)
     stop = Event()
     collectors = [
-        Thread(target=monitor.run, args=(stop,), daemon=True)
+        Thread(target=run_monitor, args=(monitor, stop), daemon=True)
         for monitor in (Handler.storage, Handler.bandwidth, Handler.app_traffic, Handler.performance, Handler.network, Handler.dns, Handler.router, Handler.zyxel, Handler.monitor_history)
     ]
     with ThreadingHTTPServer(("0.0.0.0", 8099), Handler) as server:
